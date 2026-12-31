@@ -1,0 +1,3 @@
+tracker,detected_pct,mean_err_px,median_err_px,p90_err_px,pct_within_10px,reference,video
+color,100.0,277.1357097769868,265.58579873236187,326.37405034289856,0.0,MediaPipe,real_normal
+skin,100.0,203.93912636590025,208.8047268991326,269.94018427982485,0.0,MediaPipe,real_normal

@@ -1,0 +1,25 @@
+video,condition,tracker,clahe,detected_pct,median_err_px,gesture_acc_pct,reference
+synth_cluttered,cluttered,mediapipe,False,79.53216374269006,110.4965080856546,23.703703703703706,ground truth
+synth_cluttered,cluttered,mediapipe,True,54.97076023391813,96.88469397772437,22.22222222222222,ground truth
+synth_cluttered,cluttered,color,False,100.0,188.50934453326173,,ground truth
+synth_cluttered,cluttered,color,True,100.0,188.48199456821152,,ground truth
+synth_cluttered,cluttered,skin,False,100.0,6.336224245832094,22.22222222222222,ground truth
+synth_cluttered,cluttered,skin,True,100.0,6.336224245832094,22.22222222222222,ground truth
+synth_cluttered,cluttered,skin_bgsub,False,100.0,4.941968224648857,33.33333333333333,ground truth
+synth_cluttered,cluttered,skin_bgsub,True,100.0,4.949069130782744,25.925925925925924,ground truth
+synth_lowlight,lowlight,mediapipe,False,41.812865497076025,72.29563335804814,22.962962962962962,ground truth
+synth_lowlight,lowlight,mediapipe,True,33.91812865497076,76.76077222369773,27.40740740740741,ground truth
+synth_lowlight,lowlight,color,False,0.0,,,ground truth
+synth_lowlight,lowlight,color,True,0.0,,,ground truth
+synth_lowlight,lowlight,skin,False,100.0,4.194960790993832,100.0,ground truth
+synth_lowlight,lowlight,skin,True,100.0,4.257240869534208,100.0,ground truth
+synth_lowlight,lowlight,skin_bgsub,False,100.0,4.194960790993832,100.0,ground truth
+synth_lowlight,lowlight,skin_bgsub,True,100.0,4.257240869534208,100.0,ground truth
+synth_normal,normal,mediapipe,False,95.90643274853801,99.12904521989034,29.629629629629626,ground truth
+synth_normal,normal,mediapipe,True,66.08187134502924,84.96324630964227,28.14814814814815,ground truth
+synth_normal,normal,color,False,100.0,0.947679153244852,,ground truth
+synth_normal,normal,color,True,100.0,0.8801655718112035,,ground truth
+synth_normal,normal,skin,False,100.0,4.882345642423731,100.0,ground truth
+synth_normal,normal,skin,True,100.0,4.940936085470035,100.0,ground truth
+synth_normal,normal,skin_bgsub,False,100.0,4.882345642423731,100.0,ground truth
+synth_normal,normal,skin_bgsub,True,100.0,4.940936085470035,100.0,ground truth

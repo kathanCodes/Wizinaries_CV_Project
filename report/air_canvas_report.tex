@@ -1,0 +1,1059 @@
+\documentclass{article}
+
+% numeric, compressed citations ([1,3-5]); must come before the NeurIPS style
+\PassOptionsToPackage{numbers,compress}{natbib}
+
+% "preprint" prints the author names without line numbers or the NeurIPS submission footer.
+% For an anonymised, line-numbered copy remove the option: \usepackage{neurips_2025}
+\usepackage[preprint]{neurips_2025}
+
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage{hyperref}
+\usepackage{url}
+\usepackage{booktabs}
+\usepackage{amsfonts}
+\usepackage{amsmath}
+\usepackage{amssymb}
+\usepackage{nicefrac}
+\usepackage{microtype}
+\usepackage{xcolor}
+\usepackage{graphicx}
+\usepackage{float}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta}
+
+\graphicspath{{figures/}}
+\setlength{\tabcolsep}{4pt}
+\newcommand{\px}{\,px}
+\newcommand{\ms}{\,ms}
+
+\title{Air Canvas: A Real-Time Virtual Whiteboard Using Hand Tracking --- Classical versus Deep Learning Vision Pipelines}
+
+\author{%
+  Zula Kathan Rajendrasinh \\
+  Roll No.\ B23CM1063 \\
+  \And
+  Nikhil Upadhye \\
+  Roll No.\ B23CM1044 \\
+  \AND
+  Team Wizinaries \\
+}
+
+\begin{document}
+
+\maketitle
+
+% =====================================================================================
+\begin{abstract}
+We present \emph{Air Canvas}, a real-time virtual whiteboard on which a user draws in mid-air with the index
+finger (or a coloured fingertip marker) in front of an ordinary webcam. The system is a modular computer-vision
+pipeline (preprocessing, hand or pen detection, fingertip localisation, gesture recognition, temporal
+filtering, optional optical-flow tracking between detections, and an optional homography to a physical
+surface) in which every stage can be exchanged at run time. This design lets us compare, under identical
+conditions, a deep hand-landmark network (MediaPipe HandLandmarker) against two classical trackers (HSV
+colour-marker segmentation, and YCrCb skin segmentation with convex-hull and convexity-defect analysis), rule-based
+against learned gesture recognition (MLP, SVM, $k$-NN), and four temporal filters (none, exponential moving
+average, One Euro, Kalman). We evaluate on two complementary data sources: a synthetic video benchmark with exact
+per-frame ground truth, and real webcam recordings. On the synthetic benchmark the classical trackers are fast
+(1.3--2.9\ms{} per detection versus 11.0\ms{} for the CNN) and precise (0.95\px{} and 4.9\px{} median fingertip
+error), but MediaPipe is out-of-domain on the rendered hands. On real webcam video the picture reverses: MediaPipe
+recognises the gestures with 82.9\% per-frame accuracy, while the skin tracker merges the user's face with the hand
+(6\% gesture accuracy, 29\% with background subtraction) and the colour tracker locks onto a blue shirt. The One
+Euro filter gives the best jitter-to-lag trade-off and the Kalman filter the least lag, and running the CNN only
+every fifth frame with Lucas--Kanade optical flow in between raises its frame rate $2.4\times$ on real video at a
+median deviation of 2.2\px{}. Geometric gesture rules lose the least accuracy under distribution shift (97.4\%
+versus 90.8--95.2\% for learned classifiers). The full system runs at the 30\,fps camera rate on a laptop CPU, and
+all code, data generators, recordings and evaluation scripts are provided.
+\end{abstract}
+
+% =====================================================================================
+\section{Introduction}
+\label{sec:intro}
+
+Touch-free drawing is useful for teaching, presentations, accessibility and hygienic public interfaces. A
+webcam-based ``air canvas'' must solve a chain of vision problems in real time: find the hand or pen in every
+frame, localise the fingertip to within a few pixels, decide whether the pen is ``down'', and turn a noisy
+sequence of measurements into a smooth stroke without introducing perceptible lag. Two families of techniques
+can solve these problems. \emph{Classical} pipelines (colour thresholding, morphology, contours, convex hulls,
+background subtraction) are fast, transparent and need no training data, but they rely on hand-tuned colour
+models that break under changes in lighting and background. \emph{Deep} landmark models such as MediaPipe
+Hands~\cite{zhang2020mediapipe} are robust to skin tone, pose and clutter and return a full 21-point hand
+skeleton, but they cost more computation and behave as black boxes outside their training distribution.
+
+Most air-canvas implementations commit to one technique and report qualitative screenshots. Our goal is a
+\emph{controlled} comparison: we implement both families behind one interface (Figure~\ref{fig:pipeline}) and
+measure them on the same videos with the same metrics: latency, frame rate, fingertip error, detection rate,
+jitter, lag, gesture accuracy and robustness to low light and clutter.
+
+\paragraph{Contributions.}
+(i) A complete, interactive real-time whiteboard application with a gesture-driven toolbar, undo/redo, a
+built-in help screen and an optional ``real surface'' mode based on a homography.
+(ii) Three interchangeable trackers (deep landmarks, colour marker, skin + convex hull) with an identical output
+interface, two gesture recognisers (geometric rules and learned classifiers), four temporal filters and
+Lucas--Kanade optical flow between detections, all selectable from the command line.
+(iii) A reproducible evaluation harness and a synthetic hand renderer that provides exact ground truth for
+unit tests and benchmarks.
+(iv) A quantitative study of the speed, precision and robustness trade-offs between the two families on both
+synthetic and real webcam video, including an analysis of where each one fails.
+
+% =====================================================================================
+\section{Literature Review}
+\label{sec:related}
+
+\paragraph{Colour-marker interfaces.}
+The simplest air-drawing systems track a uniquely coloured cap or sticker by thresholding in HSV space. This
+idea was popularised by wearable gesture interfaces such as SixthSense~\cite{mistry2009sixthsense}, which tracked
+coloured fingertip markers with a body-worn camera. Such trackers are extremely fast, but a background object of
+the same colour or a change of illumination breaks them, as our robustness experiments confirm.
+
+\paragraph{Skin segmentation and geometric hand analysis.}
+Skin pixels form a compact cluster in chrominance space. Fixed YCrCb thresholds~\cite{chai1999face} and
+statistical skin-colour models~\cite{jones2002statistical} are the standard classical detectors. The hand
+silhouette is then analysed geometrically: border following~\cite{suzuki1985topological} extracts the contour, the
+convex hull and its convexity defects (the deep ``valleys'' between fingers) yield a finger count, and the
+distance transform gives the palm centre. Adaptive Gaussian-mixture background subtraction~\cite{stauffer1999adaptive,
+zivkovic2004improved} (MOG2 in OpenCV~\cite{bradski2000opencv}) suppresses static skin-coloured background.
+Contrast-limited adaptive histogram equalisation (CLAHE)~\cite{zuiderveld1994clahe} is a common remedy for poor
+lighting.
+
+\paragraph{Learned hand landmark models.}
+MediaPipe Hands~\cite{zhang2020mediapipe} combines a single-shot palm detector (BlazePalm) with a landmark
+regression network that predicts 21 three-dimensional keypoints. In video mode the landmarks of one frame define
+the crop for the next, so the detector reruns only when tracking is lost. Because it is trained on large real and
+synthetic datasets, it generalises across skin tones, backgrounds and poses, and its skeleton output makes
+rotation-invariant gesture recognition straightforward.
+
+\paragraph{Filtering and tracking.}
+The Kalman filter~\cite{kalman1960new} is the optimal linear estimator for a constant-velocity model with Gaussian
+noise. The One Euro filter~\cite{casiez2012oneeuro} is an adaptive low-pass filter designed specifically for noisy
+interactive pointing: it smooths strongly when the input moves slowly and reduces lag when it moves fast.
+Pyramidal Lucas--Kanade optical flow~\cite{lucas1981iterative,bouguet2000pyramidal} with a forward--backward
+consistency check~\cite{kalal2010forward} propagates points between frames at low cost. Mapping between a
+plane and the image uses a homography estimated by the Direct Linear Transform~\cite{hartley2004multiple}, and ArUco
+fiducial markers~\cite{garrido2014automatic} provide reliable corner correspondences.
+
+\paragraph{Gap addressed.}
+These components are well known individually, but published air-canvas systems rarely compare them
+quantitatively under identical inputs. Our work fills this gap with a single swappable pipeline and a common
+evaluation protocol.
+
+% =====================================================================================
+\section{Problem Statement}
+\label{sec:problem}
+
+Given a monocular RGB video stream $\{I_t\}$ at $640\times480$ pixels and 30\,fps, the system must, for every
+frame $t$ and within the frame budget of 33\ms{}:
+\begin{enumerate}
+  \item decide whether a hand (or marker) is present and estimate the fingertip position
+        $\mathbf{p}_t\in\mathbb{R}^2$;
+  \item classify the hand pose into a gesture $g_t\in\{\textsc{draw},\textsc{hover},\textsc{erase},
+        \textsc{palm},\textsc{fist},\textsc{pinch}\}$, which selects the interaction mode (pen down, cursor
+        and toolbar selection, eraser, clear, pen up);
+  \item produce a smoothed trajectory $\hat{\mathbf{p}}_t$ that suppresses measurement jitter while adding
+        little lag, and render it as strokes on a virtual (or physical, homography-mapped) board.
+\end{enumerate}
+We evaluate each solution by: (a) per-stage latency and end-to-end frame rate; (b) fingertip error
+$\lVert\mathbf{p}_t-\mathbf{p}^{\star}_t\rVert_2$ against ground truth $\mathbf{p}^{\star}_t$ and the detection
+rate; (c) jitter, i.e.\ the RMS deviation of $\hat{\mathbf{p}}_t$ while the hand is held still; (d) lag, i.e.\ the
+delay that filtering adds to a moving fingertip; (e) per-frame gesture accuracy; and (f) the change of (b) and (e)
+under low light and background clutter. The central question is \emph{how classical and deep vision pipelines
+trade off speed, precision and robustness for this task}.
+
+% =====================================================================================
+\section{Proposed Method}
+\label{sec:method}
+
+\begin{figure}[t]
+  \centering
+  \resizebox{\linewidth}{!}{%
+  \begin{tikzpicture}[
+      font=\small,
+      box/.style={draw, rounded corners=2pt, align=center, minimum height=10mm, text width=27mm,
+                  inner sep=3pt, fill=gray!8},
+      wide/.style={box, text width=38mm, fill=blue!6},
+      arr/.style={-{Stealth[length=2mm]}, thick}]
+    \node[box]  (cap)  at (0,0)     {\textbf{Capture}\\webcam / video / synthetic};
+    \node[box]  (pre)  at (3.5,0)   {\textbf{Preprocess}\\mirror, blur, CLAHE};
+    \node[wide] (det)  at (7.9,0)   {\textbf{Hand / pen detection}\\MediaPipe CNN $|$ HSV colour\\$|$ YCrCb skin + convex hull};
+    \node[box]  (ges)  at (12.4,0)  {\textbf{Fingertip + gesture}\\rules / MLP / finger count};
+    \node[box, fill=orange!8] (flow) at (7.9,1.75) {\textbf{Lucas--Kanade flow}\\frames between detections};
+    \node[box]  (deb)  at (0,-2.1)  {\textbf{Debounce}\\stable for 4 frames};
+    \node[box]  (filt) at (3.5,-2.1) {\textbf{Temporal filter}\\EMA / One Euro / Kalman};
+    \node[box]  (hom)  at (7.0,-2.1) {\textbf{Homography}\\(surface mode)};
+    \node[box]  (ctl)  at (10.5,-2.1) {\textbf{Controller}\\draw / hover / erase / clear};
+    \node[box]  (ren)  at (14.0,-2.1) {\textbf{Stroke model}\\undo / redo, render};
+    \draw[arr] (cap) -- (pre);
+    \draw[arr] (pre) -- (det);
+    \draw[arr] (det) -- (ges);
+    \draw[arr, dashed] (pre.north) |- (flow.west);
+    \draw[arr, dashed] (flow.east) -| (ges.north);
+    \draw[arr] (ges.south) -- ++(0,-0.55) -| (deb.north);
+    \draw[arr] (deb) -- (filt);
+    \draw[arr] (filt) -- (hom);
+    \draw[arr] (hom) -- (ctl);
+    \draw[arr] (ctl) -- (ren);
+  \end{tikzpicture}}
+  \caption{The swappable Air Canvas pipeline. Every tracker returns the same observation (fingertip, optional
+  21 landmarks, handedness, finger count, debug masks), so all later stages are tracker-agnostic. With
+  \texttt{-{}-detect-every}~$N$ the detector runs on every $N$-th frame and Lucas--Kanade flow (dashed) propagates
+  the fingertip in between.}
+  \label{fig:pipeline}
+\end{figure}
+
+\subsection{Preprocessing}
+Frames are mirrored to give a natural ``selfie'' view. The classical trackers apply a $5\times5$ Gaussian blur
+to suppress sensor noise before thresholding; MediaPipe receives the sharp image. Optional CLAHE equalises the
+$L$ channel of CIE-Lab (8$\times$8 tiles, clip limit 2.0). Working on $L$ alone leaves the chromaticity used for
+segmentation unchanged.
+
+\subsection{Classical tracker 1: colour marker}
+The frame is converted to HSV, where hue encodes chromaticity independently of brightness, and thresholded:
+$M(x,y)=1$ iff $(H,S,V)\in[\mathbf{l},\mathbf{u}]$ (default blue, $H\in[100,130]$, $S\ge120$, $V\ge70$; a wrapped
+hue range supports red). Thresholds can be calibrated interactively with trackbars. Morphological opening
+$M\circ B$ removes blobs smaller than the structuring element and closing $M\bullet B$ fills holes. We keep the
+largest external contour if its area exceeds 120\,px$^2$, and the pen tip is its centroid from image moments,
+$(\bar x,\bar y)=(m_{10}/m_{00},\,m_{01}/m_{00})$. The pen is down whenever the marker is visible.
+
+\subsection{Classical tracker 2: skin segmentation and convex-hull analysis}
+\textbf{Segmentation.} Skin is thresholded in YCrCb ($133\le C_r\le173$, $77\le C_b\le127$, any $Y$), which
+makes it largely independent of brightness. Optionally the skin mask is intersected with an MOG2 foreground
+mask; MOG2 learns the empty scene quickly during a one-second warm-up (rate 0.05) and then adapts very slowly
+(0.0002) so that a still hand is not absorbed into the background. After opening and closing we keep the largest
+contour with area above 2500\,px$^2$.
+\textbf{Palm.} The palm centre is the maximum of the distance transform $D(\mathbf{p})=\min_{\mathbf{q}\notin
+\text{hand}}\lVert\mathbf{p}-\mathbf{q}\rVert$, i.e.\ the centre of the largest inscribed circle, with radius
+$r=\max D$. Among near-maximal points the topmost is chosen so that a wide forearm is not mistaken for the palm.
+\textbf{Fingers.} For each convexity defect, with hull edge $(\mathbf{s},\mathbf{e})$ and deepest point
+$\mathbf{f}$ at depth $d$, the defect counts as a valley between two fingers if $d>1.2\,r$, the angle
+$\theta=\arccos\frac{|\mathbf{fs}|^2+|\mathbf{fe}|^2-|\mathbf{se}|^2}{2|\mathbf{fs}||\mathbf{fe}|}<95^\circ$,
+and $\mathbf{f}$ lies above the palm centre. The finger count is (valleys${}+1$). If there is no valley, the count is
+one if the farthest hull point is more than $2.5\,r$ from the centre, and zero otherwise.
+\textbf{Fingertip} is the hull point farthest from the palm centre among points above it.
+The count maps to gestures: 0 fist, 1 draw, 2 hover, 3 erase, 4--5 palm.
+
+\subsection{Deep tracker: MediaPipe HandLandmarker}
+We use the MediaPipe Tasks HandLandmarker~\cite{zhang2020mediapipe} in video mode with monotonically increasing
+timestamps. It returns 21 normalised landmarks $(x,y,z)$, which we scale to pixels; the index fingertip is
+landmark~8, and handedness is returned with a confidence score.
+
+\subsection{Gesture recognition}
+\textbf{Rules.} With wrist $\mathbf{w}$, a finger (index to pinky) is extended iff $\lVert\mathbf{t}-\mathbf{w}\rVert
+>1.05\,\lVert\mathbf{j}-\mathbf{w}\rVert$, where $\mathbf{t}$ is the tip and $\mathbf{j}$ the PIP joint. Using
+distances rather than $y$-coordinates makes the test rotation-invariant and identical for both hands. The thumb
+moves sideways and is tested separately: its tip must be far from the pinky MCP relative to the palm size
+$s=\lVert\mathbf{w}-\mathbf{m}_9\rVert$ (ratio $>0.95$) and lie on the thumb side of the index--pinky MCP axis.
+A pinch is $\lVert\mathbf{t}_4-\mathbf{t}_8\rVert/s<0.30$ while the index still reaches
+$\lVert\mathbf{t}_8-\mathbf{w}\rVert/s>1.15$, which prevents a fist from being read as a pinch.
+
+\textbf{Learned classifiers.} Landmarks are normalised: the wrist is translated to the origin, coordinates are divided by the palm size and
+rotated so that the wrist$\to$middle-MCP direction points up, and left hands are mirrored onto right hands. The
+feature vector is the 42 normalised coordinates plus 5 fingertip--wrist distances (47 dimensions). We train an MLP
+(64--32 hidden units, ReLU, Adam, early stopping), an RBF-SVM ($C=10$) and a $k$-NN ($k=5$) baseline, each behind a
+standardiser, using scikit-learn~\cite{pedregosa2011scikit}.
+
+\textbf{Debouncing.} A new gesture must be observed for 4 consecutive frames before the mode changes. The open palm
+must be held for 1\,s, with a visible countdown, before the board is cleared.
+
+\subsection{Temporal filtering}
+\textbf{EMA}: $\hat{\mathbf{x}}_t=\alpha\mathbf{x}_t+(1-\alpha)\hat{\mathbf{x}}_{t-1}$ with $\alpha=0.45$.
+\textbf{One Euro}~\cite{casiez2012oneeuro} (per axis): smoothing factor $\alpha(f_c)=1/(1+\tau/T_e)$ with
+$\tau=1/(2\pi f_c)$, and an adaptive cutoff $f_c=f_{\min}+\beta|\hat{\dot x}|$ ($f_{\min}=1.2$\,Hz, $\beta=0.015$,
+derivative cutoff 1\,Hz). This gives strong smoothing when the hand moves slowly and little lag when it moves fast.
+\textbf{Kalman}~\cite{kalman1960new}: constant-velocity state $\mathbf{s}=[x,y,v_x,v_y]^\top$ with transition
+$F=\left[\begin{smallmatrix}I_2&\Delta t\,I_2\\0&I_2\end{smallmatrix}\right]$, observation $H=[I_2\;0]$,
+white-acceleration process noise ($\sigma_a=1500$\,px/s$^2$) and measurement noise $R=\sigma_m^2I$
+($\sigma_m=3$\,px). When the detector misses, the filter coasts on its prediction for up to 5 frames, which
+bridges short dropouts in the middle of a stroke.
+
+\subsection{Optical flow between detections}
+With \texttt{-{}-detect-every}~$N$ the detector runs on every $N$-th frame only. In between, points on the finger
+(landmarks 5--8 for MediaPipe, mask pixels near the tip for the classical trackers) are tracked with pyramidal
+Lucas--Kanade~\cite{lucas1981iterative,bouguet2000pyramidal}. LK solves the linearised brightness-constancy equation
+$I_xu+I_yv+I_t=0$ in least squares over a $21\times21$ window and 3 pyramid levels. Each point is tracked forward
+and backward~\cite{kalal2010forward}: points whose round trip misses by more than 1.5\px{} are rejected, the
+track is dropped if fewer than 40\% survive, and the median displacement moves the fingertip.
+
+\subsection{Surface mode and whiteboard}
+In surface mode the four corners of a flat sheet are found from mouse clicks, four ArUco
+markers~\cite{garrido2014automatic} or the largest convex quadrilateral among Canny edges. They define a homography
+$\mathbf{x}'\sim H\mathbf{x}$ estimated with the DLT~\cite{hartley2004multiple}, which maps the fingertip into
+rectified board coordinates; strokes are projected back to the camera view with $H^{-1}$. Strokes are stored as
+data (points, colour, width, pen or eraser), rendered anti-aliased into a colour layer and alpha mask, and
+composited over the camera image or a white board. Undo and redo store snapshots of the immutable stroke list. A
+toolbar (6 colours, eraser, 3 brush sizes, undo, redo, clear, save, view) is operated by gestures: holding the
+\textsc{hover} pose on a button for 0.4\,s clicks it, and a progress ring shows the dwell time. A paged help overlay
+(key \texttt{H}) explains the gestures for the active tracker, the toolbar and the keyboard shortcuts.
+Figure~\ref{fig:ui} shows the interface during a live session.
+
+\begin{figure}[t]
+  \centering
+  \begin{minipage}[t]{0.245\linewidth}\centering
+    \includegraphics[width=\linewidth]{real_select_colour.png}\\[-1pt]{\small (a)}
+  \end{minipage}\hfill
+  \begin{minipage}[t]{0.245\linewidth}\centering
+    \includegraphics[width=\linewidth]{real_erase.png}\\[-1pt]{\small (b)}
+  \end{minipage}\hfill
+  \begin{minipage}[t]{0.245\linewidth}\centering
+    \includegraphics[width=\linewidth]{real_clear.png}\\[-1pt]{\small (c)}
+  \end{minipage}\hfill
+  \begin{minipage}[t]{0.245\linewidth}\centering
+    \includegraphics[width=\linewidth]{real_board.png}\\[-1pt]{\small (d)}
+  \end{minipage}
+  \caption{Frames from a live webcam session (MediaPipe tracker, One Euro filter). (a) After selecting green in the
+  toolbar with a dwell click, the index finger draws. (b) Three extended fingers switch to the eraser (white circle).
+  (c) An open palm held for 1\,s clears the board; a red ring and banner count down. (d) Whiteboard view with a
+  camera preview in the corner.}
+  \label{fig:ui}
+\end{figure}
+
+% =====================================================================================
+\section{Experiments and Results}
+\label{sec:experiments}
+
+\subsection{Experimental setup}
+We use two complementary data sources. Synthetic video gives exact ground truth and controlled conditions; real
+webcam video tests whether the conclusions transfer to real hands.
+
+\textbf{Synthetic benchmark.} We render three $640\times480$, 30\,fps videos (519 frames each, MPEG-4 compressed) with
+a kinematic hand model that provides exact per-frame fingertip ground truth and gesture labels. Each video contains
+1\,s of empty scene, 3\,s of still pointing (jitter), a 4\,s slow circle of radius 110\px{}, 3\,s of a fast Lissajous
+figure (peak speed $\approx$800\,px/s) and nine 0.7\,s gesture holds. The hand has a small simulated tremor (true
+RMS motion while still: 0.26\px{}). The three conditions are \emph{normal}; \emph{low light} (gamma 1.6, gain 0.38,
+more sensor noise); and \emph{cluttered} (28 random background objects, about 30\% of them in skin-like wood colours
+and some in blue). For the colour tracker a variant of each video has a blue cap on the fingertip.
+
+\textbf{Real recordings.} With the guided recording tool (\texttt{record.py}) one participant (one of the authors) was
+recorded with a laptop webcam at $640\times480$ and 30\,fps in an indoor room under normal lighting (825 frames,
+27.5\,s). On-screen prompts with a time bar and a preview of the next step define the segments: 2\,s with no hand,
+4\,s holding the index finger still, 5\,s of slow circles, 4\,s of fast zig-zag motion and 2.5\,s for each of the
+five gestures, which provide per-frame labels. There is no fingertip ground truth for real video, so the reference
+is MediaPipe's index fingertip. The user wore no marker cap, so the colour tracker sees only the bare hand (and a
+blue shirt). A separate 54\,s free-drawing session was recorded for the qualitative figures.
+
+\textbf{Gesture dataset.} 3000 synthetic landmark sets (6 balanced classes, both hands, rotation $\pm30^\circ$, scale,
+foreshortening and finger-curl variation, Gaussian noise $\sigma=0.03$ palm sizes), split 75/25 with stratification
+(750 test samples) and 5-fold cross-validation on the training part. A \emph{shifted} test set of 1200 samples with
+$1.6\times$ pose variation and noise $\sigma=0.07$ probes robustness.
+
+\textbf{Metrics.} Fingertip error and detection rate are computed on the pointing frames. Jitter is the RMS
+distance from the mean position while still, skipping 0.5\,s of filter warm-up. Lag is the shift $k$ that minimises
+$\frac1T\sum_t\lVert\hat{\mathbf{x}}_t-\mathbf{x}_{t-k}\rVert^2$ against the unfiltered signal, refined to
+sub-frame precision with a parabola fit. Latency is averaged per stage over all frames after a 5-frame warm-up.
+Gesture accuracy is per frame on the debounced output, skipping the first 6 frames of each segment.
+
+\textbf{Hardware and software.} Intel Core i5-1135G7 laptop CPU (no GPU), 16\,GB RAM, Linux, Python 3.12, OpenCV
+5.0, MediaPipe 1.2.2, scikit-learn 1.9.1. The complete evaluation (\texttt{python evaluate.py}) takes about
+3 minutes for the synthetic benchmark.
+
+\subsection{Runtime}
+\begin{table}[t]
+  \caption{Per-frame latency by stage (ms) and frame rate on the normal video. ``Vision'' FPS counts
+  preprocessing, detection, gesture and filtering only.}
+  \label{tab:perf}
+  \centering
+  \small
+  \begin{tabular}{lrrrrrrr}
+    \toprule
+    Tracker & Capture & Preproc. & Detect & Gest.+filter & Render & Total & FPS (all / vision) \\
+    \midrule
+    MediaPipe (CNN)     & 0.29 & 0.19 & 10.96 & 0.04 & 1.18 & 12.66 & 79 / 89 \\
+    Colour marker (HSV) & 0.27 & 0.19 & \textbf{1.25} & 0.01 & 1.63 & \textbf{3.35} & \textbf{299 / 690} \\
+    Skin + convex hull  & 0.32 & 0.21 & 2.92 & 0.01 & 1.40 & 4.86 & 206 / 319 \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+Table~\ref{tab:perf} (and Figure~\ref{fig:perf_err} in the appendix) shows that detection dominates the cost. The classical
+trackers are 3.8--8.8$\times$ cheaper than the CNN. All three exceed the 30\,fps camera rate on a laptop CPU, so in
+live use the camera, not the vision pipeline, limits the frame rate. In live webcam sessions with MediaPipe the
+application ran at 29.4--30.0\,fps with 9.4--11.3\ms{} of detection per frame; on the real recording the
+detection cost was 10.1\ms{} for MediaPipe, 1.5\ms{} for the colour tracker and 4.5\ms{} for the skin tracker, whose
+cost grows with the size of the skin-coloured region.
+
+\subsection{Fingertip accuracy}
+\begin{table}[t]
+  \caption{Fingertip accuracy on the pointing frames of the normal video (reference: exact ground truth).}
+  \label{tab:acc}
+  \centering
+  \small
+  \begin{tabular}{lrrrrr}
+    \toprule
+    Tracker & Detected (\%) & Mean err.\ (px) & Median (px) & 90th pct.\ (px) & Within 10\,px (\%) \\
+    \midrule
+    MediaPipe (CNN)     & 95.9  & 95.65 & 99.13 & 116.09 & 1.2 \\
+    Colour marker (HSV) & 100.0 & \textbf{0.91} & \textbf{0.95} & \textbf{1.24} & 100.0 \\
+    Skin + convex hull  & 100.0 & 4.98  & 4.88  & 5.94   & 100.0 \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+Under the conditions they were designed for, the classical trackers are very precise
+(Table~\ref{tab:acc}). The marker centroid is sub-pixel accurate. The skin tracker has a systematic $\sim$5\px{} bias,
+because the farthest silhouette point is the edge of the fingertip, a few pixels beyond the ground-truth point at
+the finger pad. MediaPipe detects the hand in 96\% of the frames but with $\approx$100\px{} error. Inspection
+(Figure~\ref{fig:trackers}d) shows that this is a domain gap rather than a bug: the network reads the flat,
+uniformly shaded rendered fingers as a curled fist and fits every landmark to the knuckles. MediaPipe's numbers on
+the synthetic benchmark are therefore not representative of real hands; Section~\ref{sec:real} evaluates it on real
+video.
+
+\begin{figure}[t]
+  \centering
+  \begin{minipage}[t]{0.245\linewidth}\centering
+    \includegraphics[width=\linewidth]{real_debug_mediapipe.png}\\[-1pt]{\small (a)}
+  \end{minipage}\hfill
+  \begin{minipage}[t]{0.245\linewidth}\centering
+    \includegraphics[width=\linewidth]{real_debug_skin.png}\\[-1pt]{\small (b)}
+  \end{minipage}\hfill
+  \begin{minipage}[t]{0.245\linewidth}\centering
+    \includegraphics[width=\linewidth]{real_debug_skin_bgsub.png}\\[-1pt]{\small (c)}
+  \end{minipage}\hfill
+  \begin{minipage}[t]{0.245\linewidth}\centering
+    \includegraphics[width=\linewidth]{mediapipe_domain_gap.png}\\[-1pt]{\small (d)}
+  \end{minipage}
+  \caption{Debug views. (a) MediaPipe's 21 landmarks on a real hand. (b) The skin tracker on the same real recording:
+  the face is skin-coloured too and merges with the hand into one blob, so the convex hull (cyan) spans both, the
+  finger count is wrong and the ``fingertip'' lands on the face. (c) The same frame with MOG2 background subtraction:
+  the static face is removed, one finger is counted and the fingertip is correct. (d) Synthetic frame: MediaPipe
+  collapses all landmarks onto the knuckles of the rendered hand (magenta: true fingertip).}
+  \label{fig:trackers}
+\end{figure}
+
+\subsection{Temporal filters: jitter versus lag}
+\begin{table}[t]
+  \caption{Effect of the temporal filters on the normal video. Jitter is measured while the hand is held still;
+  lag and error while it moves.}
+  \label{tab:filters}
+  \centering
+  \small
+  \begin{tabular}{llrrr}
+    \toprule
+    Tracker & Filter & Jitter (px RMS) & Lag (ms) & Mean error while moving (px) \\
+    \midrule
+    Colour & none     & 0.49 & 0.0  & 0.92 \\
+           & EMA      & 0.38 & 38.1 & 13.63 \\
+           & One Euro & \textbf{0.29} & 21.3 & 8.98 \\
+           & Kalman   & 0.46 & \textbf{4.3} & \textbf{2.85} \\
+    \midrule
+    Skin   & none     & 1.13 & 0.0  & 5.05 \\
+           & EMA      & 0.85 & 38.1 & 14.33 \\
+           & One Euro & \textbf{0.69} & 21.2 & 10.06 \\
+           & Kalman   & 1.03 & \textbf{4.3} & \textbf{6.08} \\
+    \midrule
+    \multicolumn{2}{l}{\emph{True hand motion}} & 0.26 & -- & -- \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+No filter dominates (Table~\ref{tab:filters}; plotted in Figure~\ref{fig:jitter}). One Euro removes the most jitter (41\% for
+the colour tracker, 39\% for the skin tracker) at about half of EMA's lag. EMA is strictly worse than One Euro here:
+it has the highest lag (38\ms{}, more than one frame) for less jitter reduction. The constant-velocity Kalman filter
+follows smooth motion with almost no lag (4\ms{}) and gives the lowest error during fast strokes, but with the
+configured process noise it removes little jitter (5--9\%). In practice this is the classic trade-off: One Euro
+gives the steadiest cursor and Kalman the most responsive pen. We use One Euro as the default and expose all filters
+on a key (\texttt{F}).
+
+\subsection{Optical flow between detections}
+Running the detector only every $N$ frames and tracking with LK in between (full table in
+Appendix~\ref{app:flow}) pays off when the detector is expensive. For MediaPipe the vision frame rate rises from 84
+to 119, 152 and 170\,fps for $N=1,2,3,5$, i.e.\ $2.0\times$ at $N=5$. For the skin tracker it rises from 299 to
+522\,fps ($1.7\times$), while the fingertip error stays unchanged (4.98$\to$4.89\px{}). For the colour tracker LK
+($\approx$1.3\ms{} per flow frame) costs as much as thresholding ($\approx$1.3\ms{}), so there is no gain (641$\to$625\,fps). The
+forward--backward check drops unreliable tracks, so the share of flow frames stays below the nominal $(N-1)/N$.
+
+\subsection{Gesture recognition}
+\begin{table}[t]
+  \caption{Gesture recognition on the landmark dataset (750 in-distribution test samples, 1200 shifted samples).}
+  \label{tab:gestures}
+  \centering
+  \small
+  \begin{tabular}{lrrrrrr}
+    \toprule
+    Method & Accuracy & Macro-F1 & 5-fold CV acc. & Inference (ms) & Shifted acc. & Shifted F1 \\
+    \midrule
+    Rules (geometric)    & 1.000 & 1.000 & --                  & 0.040 & \textbf{0.974} & \textbf{0.982} \\
+    MLP (64--32)         & 0.999 & 0.999 & $0.998\pm0.003$     & 0.011 & 0.908 & 0.908 \\
+    SVM (RBF)            & 1.000 & 1.000 & $1.000\pm0.000$     & 0.033 & 0.927 & 0.929 \\
+    $k$-NN ($k=5$)       & 0.997 & 0.997 & $1.000\pm0.000$     & 0.007 & 0.952 & 0.952 \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+In distribution, every method is essentially perfect (Table~\ref{tab:gestures}). This is expected, because the
+generator and the rules share the same finger geometry. Under distribution shift (more noise, stronger pose
+variation) the geometric rules degrade least ($-2.6$ points), while the learned models lose 4.8--9.2 points; the MLP
+is the most sensitive. The rules need no data and are rotation-invariant by construction. The learned models need
+collected data, but they can learn new gestures without new code, and on real data they may capture
+ambiguous poses (partly bent fingers, unusual thumb positions) that fixed thresholds miss. A data-collection tool is
+included for this purpose. Confusion matrices are given in Appendix~\ref{app:confusion}.
+
+\subsection{Robustness to lighting and clutter}
+\begin{table}[t]
+  \caption{Robustness on the pointing frames (detection rate, median error) and gesture segments (accuracy), without
+  / with CLAHE. ``n/a'': the colour tracker has no gestures. MediaPipe errors are omitted (out-of-domain, see text).}
+  \label{tab:robust}
+  \centering
+  \small
+  \begin{tabular}{llrrr}
+    \toprule
+    Condition & Tracker & Detected (\%) & Median error (px) & Gesture acc.\ (\%) \\
+    \midrule
+    Normal    & Colour        & 100 / 100 & 0.95 / 0.88 & n/a \\
+              & Skin          & 100 / 100 & 4.88 / 4.94 & 100 / 100 \\
+              & Skin + MOG2   & 100 / 100 & 4.88 / 4.94 & 100 / 100 \\
+              & MediaPipe     & 96 / 66   & --          & 30 / 28 \\
+    \midrule
+    Low light & Colour        & \textbf{0 / 0} & --     & n/a \\
+              & Skin          & 100 / 100 & 4.19 / 4.26 & 100 / 100 \\
+              & Skin + MOG2   & 100 / 100 & 4.19 / 4.26 & 100 / 100 \\
+              & MediaPipe     & 42 / 34   & --          & 23 / 27 \\
+    \midrule
+    Cluttered & Colour        & 100 / 100 & \textbf{188.5} / 188.5 & n/a \\
+              & Skin          & 100 / 100 & 6.34 / 6.34 & \textbf{22} / 22 \\
+              & Skin + MOG2   & 100 / 100 & 4.94 / 4.95 & 33 / 26 \\
+              & MediaPipe     & 80 / 55   & --          & 24 / 22 \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+Table~\ref{tab:robust} (and Figure~\ref{fig:robust} in the appendix) exposes the characteristic failure modes of the classical trackers.
+\textbf{Low light} defeats the colour tracker completely: the darkened marker falls below the fixed saturation and value
+thresholds. CLAHE equalises lightness but cannot restore saturation, so recalibration is required. YCrCb skin
+chrominance is nearly independent of luminance, so the skin tracker is unaffected. \textbf{Clutter} is the opposite
+case. A blue background object larger than the marker captures the colour tracker, which reports 100\% ``detection''
+at 188\px{} error, a silent and catastrophic failure. Skin-coloured wood merges with the hand blob and breaks
+convexity-defect finger counting (22\% gesture accuracy). MOG2 background subtraction removes static distractors
+(median error 6.3$\to$4.9\px{}, gesture accuracy 22$\to$33\%), but where the hand overlaps a similarly coloured object
+the foreground mask develops holes (camouflage), so counting still fails. CLAHE never helped on this benchmark and
+reduced MediaPipe's detection rate, because it amplifies the renderer's noise and flat shading.
+
+\subsection{Evaluation on real webcam video}
+\label{sec:real}
+
+\begin{table}[t]
+  \caption{Real webcam recording (825 frames, one user, indoor lighting). Detection and deviation are measured on the
+  pointing frames; the reference fingertip is MediaPipe, so its own deviation is zero by construction. Gesture
+  accuracy is per frame on the five gesture segments.}
+  \label{tab:real}
+  \centering
+  \small
+  \begin{tabular}{lrrrr}
+    \toprule
+    Tracker & Detected (\%) & Median deviation (px) & Gesture acc.\ (\%) & Detect (ms) \\
+    \midrule
+    MediaPipe (CNN) + rules       & 75.5  & (reference) & \textbf{82.9} & 10.1 \\
+    Skin + convex hull            & 100.0 & 208.8       & 6.1           & 4.5 \\
+    Skin + convex hull + MOG2     & 100.0 & 96.1        & 29.0          & --  \\
+    Colour marker (no marker worn)& 100.0 & 265.6       & n/a           & 1.5 \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+Table~\ref{tab:real} confirms that the synthetic MediaPipe failure was a domain gap. On a real hand, MediaPipe with
+the geometric rules recognises the gestures with 82.9\% per-frame accuracy (\textsc{draw} 100\%, \textsc{fist} 83\%,
+\textsc{hover} and \textsc{palm} 78\%, \textsc{erase} 75\%); most errors occur at the transitions, where the user is
+still changing pose and the 4-frame debounce delays the switch. It detects the hand in 99--100\% of the frames during
+slow motion and all gesture holds, but only in 45\% during the fast zig-zag, where motion blur smears the fingers.
+This is its main practical weakness.
+
+The classical trackers, by contrast, break down on real footage even under normal lighting. The user's face is in
+view and is skin-coloured, so the skin tracker merges face and hand into one blob (Figure~\ref{fig:trackers}b): its
+fingertip deviates by 209\px{} (median) from MediaPipe's and its finger counting reaches only 6\%. MOG2 background
+subtraction removes the mostly static face (Figure~\ref{fig:trackers}c), halving the deviation to 96\px{} and
+raising gesture accuracy to 29\%, but the face still moves enough to leak into the foreground. Without a marker, the
+colour tracker reports 100\% ``detection'' while following the user's blue shirt (266\px{} deviation), the same
+silent failure that the synthetic clutter experiment predicted.
+
+The filter ranking carries over to real video. Applied to MediaPipe while the user holds the finger still, One Euro
+reduces the RMS deviation by 21\% (17.7$\to$14.1\px{}) at 16\ms{} lag, EMA by 11\% at 35\ms{}, and Kalman by 8\% at
+13\ms{}, with the lowest error during motion. The absolute values are larger than on synthetic video because they
+include the natural drift of a real hand. Optical flow also transfers: running MediaPipe every 2, 3 or 5 frames
+raised its vision frame rate by $1.5\times$, $1.7\times$ and $2.4\times$, with a median fingertip deviation of only
+1.3, 1.6 and 2.2\px{} from per-frame detection (the absolute frame rates in this run were lower than in
+Table~\ref{tab:perf} because other processes were running, so we report ratios).
+
+\subsection{Discussion: classical versus deep}
+\textbf{Speed.} Classical trackers need 1.3--2.9\ms{} per frame against $\approx$11\ms{} for the CNN. Both are real-time,
+but the classical ones leave headroom for embedded hardware or higher resolutions, and optical flow is only worth
+adding to the expensive detector.
+\textbf{Precision versus robustness.} Inside their design envelope (a plain background, no face, a marker of a rare
+colour) the classical trackers are more precise, but they depend on hand-tuned colour models and fail silently when
+those assumptions break, which in our real recording happened under ordinary indoor conditions. The learned landmark
+model was the only tracker that worked reliably on real video.
+\textbf{Information content.} The colour tracker yields one point and no gestures. The skin tracker yields a point and
+a finger count, but cannot tell \emph{which} finger is extended: in the two-finger pose its cursor jumps to the
+longer middle finger. In our scripted demo this made the skin tracker dwell on the wrong toolbar button and trigger an
+unintended undo. MediaPipe yields 21 labelled 3-D points, which enables pinch and thumb gestures, handedness and
+learned classifiers.
+\textbf{Domain gap in both directions.} MediaPipe failed on rendered hands, and the classical thresholds were tuned on
+the same renderer, so the synthetic benchmark flatters the classical trackers. The real recording reverses the
+ranking, which shows why evaluating a vision system only on synthetic data can be misleading, and why we report both.
+
+% =====================================================================================
+\section{Conclusions}
+\label{sec:conclusion}
+
+We built Air Canvas, a real-time, gesture-controlled virtual whiteboard, as a fully swappable vision pipeline, and
+used it to compare classical and deep approaches under identical inputs and metrics, on synthetic video with exact
+ground truth and on real webcam recordings. The classical colour and skin trackers are 4--9$\times$ faster and, within
+their design envelope, more precise (0.95\px{} and 4.9\px{} median error on synthetic video), but they fail abruptly
+and often silently under low light, coloured clutter, or simply a face in view, as the real recording showed (6\%
+gesture accuracy for the skin tracker). The deep landmark model is slower but was the only tracker that worked
+reliably on real video (82.9\% gesture accuracy), and its full hand skeleton makes rich, rotation-invariant gestures
+easy; its main weakness is motion blur during fast strokes. Among the filters, One Euro gives the best jitter
+reduction for its lag and Kalman the most responsive pen, on both data sources. Running the CNN every few frames with
+optical flow in between recovers most of the speed gap ($2.4\times$ at $N=5$) at about 2\px{} of deviation. For a
+practical air canvas we therefore recommend MediaPipe landmarks with rule-based gestures, a One Euro filter and
+optional optical flow on slow hardware, with the colour tracker as a lightweight fallback only for controlled
+lighting and backgrounds.
+
+\paragraph{Limitations.}
+The synthetic benchmark uses a simplified 2.5-D hand renderer on which MediaPipe is out-of-domain and on which the
+classical thresholds were tuned. The real evaluation covers a single user, a single room, normal lighting and one
+27.5\,s recording, and its fingertip reference is MediaPipe itself rather than ground truth, so it measures agreement
+rather than absolute accuracy; real low-light and cluttered recordings, more users and skin tones are needed for
+general conclusions. The colour tracker was not evaluated with a marker on real video. Pen-down is decided by gestures
+only: there is no physical touch detection in surface mode. The skin tracker assumes a single, roughly upright hand,
+no face in view (or an MOG2 warm-up on an empty scene) and cannot identify individual fingers. Lag is measured relative
+to the unfiltered tracker output, so camera and display latency are not included. Timing results vary by up to about
+20\% between runs and machines, and only one hand is tracked.
+
+\paragraph{Future work.}
+Real recordings from several users, lighting conditions and skin tones with annotated fingertips; deblurring or
+a motion-aware detector for fast strokes; recognising air-written
+characters with a small CNN trained on EMNIST~\cite{cohen2017emnist}; shape beautification (lines, circles,
+rectangles); touch detection on real surfaces from fingertip--shadow geometry or depth; adaptive skin models seeded
+from the detected palm; and multi-user shared boards.
+
+\paragraph{Broader impact.}
+Touch-free drawing can make teaching and presentations more accessible, for example for users who cannot hold a pen
+or stylus. All processing happens locally and no images are stored unless the user explicitly records a session. Hand
+tracking from a camera could in principle be used for unwanted monitoring, but this system tracks only a single
+cooperating user's hand in front of their own webcam.
+
+% =====================================================================================
+\begin{ack}
+The authors thank the course instructors and teaching assistants. No external funding was received for this work, and
+the authors declare no competing interests.
+\end{ack}
+
+{
+\small
+\begin{thebibliography}{99}
+
+\bibitem{bouguet2000pyramidal}
+J.-Y. Bouguet.
+\newblock Pyramidal implementation of the Lucas--Kanade feature tracker: description of the algorithm.
+\newblock Technical report, Intel Corporation, Microprocessor Research Labs, 2000.
+
+\bibitem{bradski2000opencv}
+G.~Bradski.
+\newblock The OpenCV library.
+\newblock \emph{Dr. Dobb's Journal of Software Tools}, 2000.
+
+\bibitem{casiez2012oneeuro}
+G.~Casiez, N.~Roussel, and D.~Vogel.
+\newblock 1\,\texteuro{} filter: A simple speed-based low-pass filter for noisy input in interactive systems.
+\newblock In \emph{Proceedings of the SIGCHI Conference on Human Factors in Computing Systems (CHI)}, pages 2527--2530, 2012.
+
+\bibitem{chai1999face}
+D.~Chai and K.~N. Ngan.
+\newblock Face segmentation using skin-color map in videophone applications.
+\newblock \emph{IEEE Transactions on Circuits and Systems for Video Technology}, 9(4):551--564, 1999.
+
+\bibitem{cohen2017emnist}
+G.~Cohen, S.~Afshar, J.~Tapson, and A.~van Schaik.
+\newblock EMNIST: Extending MNIST to handwritten letters.
+\newblock In \emph{International Joint Conference on Neural Networks (IJCNN)}, pages 2921--2926, 2017.
+
+\bibitem{garrido2014automatic}
+S.~Garrido-Jurado, R.~Mu\~noz-Salinas, F.~J. Madrid-Cuevas, and M.~J. Mar\'in-Jim\'enez.
+\newblock Automatic generation and detection of highly reliable fiducial markers under occlusion.
+\newblock \emph{Pattern Recognition}, 47(6):2280--2292, 2014.
+
+\bibitem{hartley2004multiple}
+R.~Hartley and A.~Zisserman.
+\newblock \emph{Multiple View Geometry in Computer Vision}.
+\newblock Cambridge University Press, 2nd edition, 2004.
+
+\bibitem{jones2002statistical}
+M.~J. Jones and J.~M. Rehg.
+\newblock Statistical color models with application to skin detection.
+\newblock \emph{International Journal of Computer Vision}, 46(1):81--96, 2002.
+
+\bibitem{kalal2010forward}
+Z.~Kalal, K.~Mikolajczyk, and J.~Matas.
+\newblock Forward-backward error: Automatic detection of tracking failures.
+\newblock In \emph{International Conference on Pattern Recognition (ICPR)}, pages 2756--2759, 2010.
+
+\bibitem{kalman1960new}
+R.~E. Kalman.
+\newblock A new approach to linear filtering and prediction problems.
+\newblock \emph{Journal of Basic Engineering}, 82(1):35--45, 1960.
+
+\bibitem{lucas1981iterative}
+B.~D. Lucas and T.~Kanade.
+\newblock An iterative image registration technique with an application to stereo vision.
+\newblock In \emph{International Joint Conference on Artificial Intelligence (IJCAI)}, pages 674--679, 1981.
+
+\bibitem{mistry2009sixthsense}
+P.~Mistry and P.~Maes.
+\newblock SixthSense: A wearable gestural interface.
+\newblock In \emph{ACM SIGGRAPH ASIA 2009 Sketches}, 2009.
+
+\bibitem{pedregosa2011scikit}
+F.~Pedregosa, G.~Varoquaux, A.~Gramfort, V.~Michel, B.~Thirion, O.~Grisel, M.~Blondel, P.~Prettenhofer, R.~Weiss,
+V.~Dubourg, J.~Vanderplas, A.~Passos, D.~Cournapeau, M.~Brucher, M.~Perrot, and E.~Duchesnay.
+\newblock Scikit-learn: Machine learning in Python.
+\newblock \emph{Journal of Machine Learning Research}, 12:2825--2830, 2011.
+
+\bibitem{stauffer1999adaptive}
+C.~Stauffer and W.~E.~L. Grimson.
+\newblock Adaptive background mixture models for real-time tracking.
+\newblock In \emph{IEEE Conference on Computer Vision and Pattern Recognition (CVPR)}, pages 246--252, 1999.
+
+\bibitem{suzuki1985topological}
+S.~Suzuki and K.~Abe.
+\newblock Topological structural analysis of digitized binary images by border following.
+\newblock \emph{Computer Vision, Graphics, and Image Processing}, 30(1):32--46, 1985.
+
+\bibitem{zhang2020mediapipe}
+F.~Zhang, V.~Bazarevsky, A.~Vakunov, A.~Tkachenka, G.~Sung, C.-L. Chang, and M.~Grundmann.
+\newblock MediaPipe Hands: On-device real-time hand tracking.
+\newblock \emph{arXiv preprint arXiv:2006.10214}, 2020.
+
+\bibitem{zivkovic2004improved}
+Z.~Zivkovic.
+\newblock Improved adaptive Gaussian mixture model for background subtraction.
+\newblock In \emph{International Conference on Pattern Recognition (ICPR)}, pages 28--31, 2004.
+
+\bibitem{zuiderveld1994clahe}
+K.~Zuiderveld.
+\newblock Contrast limited adaptive histogram equalization.
+\newblock In \emph{Graphics Gems IV}, pages 474--485. Academic Press, 1994.
+
+\end{thebibliography}
+}
+
+% =====================================================================================
+\appendix
+\raggedbottom
+
+\section{Additional results and reproducibility}
+
+\subsection{Additional figures}
+\label{app:figures}
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=0.49\linewidth]{perf_latency.png}\hfill
+  \includegraphics[width=0.49\linewidth]{error_cdf.png}
+  \caption{Left: per-stage latency per tracker. Right: cumulative distribution of the fingertip error against
+  ground truth on the normal video (log scale above 10\px{}).}
+  \label{fig:perf_err}
+\end{figure}
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=0.92\linewidth]{jitter_lag.png}
+  \caption{Jitter while still (left) and lag on a moving fingertip (right) for each filter.}
+  \label{fig:jitter}
+\end{figure}
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=\linewidth]{robustness.png}
+  \caption{Detection rate on the pointing frames per condition and tracker, without and with CLAHE.}
+  \label{fig:robust}
+\end{figure}
+
+\subsection{Optical-flow trade-off}
+\label{app:flow}
+\begin{table}[H]
+  \caption{Detector every $N$ frames with Lucas--Kanade flow in between (normal video). MediaPipe errors are
+  out-of-domain on this benchmark (Section~\ref{sec:experiments}).}
+  \centering
+  \small
+  \resizebox{\linewidth}{!}{%
+  \begin{tabular}{lrrrrr}
+    \toprule
+    Tracker & $N$ & Vision FPS & Flow frames (\%) & Detected (\%) & Mean error (px) \\
+    \midrule
+    MediaPipe & 1 / 2 / 3 / 5 & 84 / 119 / 152 / 170 & 0 / 38 / 55 / 66 & 95.9 / 92.4 / 91.5 / 90.9 & (95.6 / 94.0 / 92.8 / 89.0) \\
+    Colour    & 1 / 2 / 3 / 5 & 641 / 606 / 605 / 625 & 0 / 45 / 60 / 72 & 100 / 100 / 100 / 100 & 0.91 / 0.91 / 0.90 / 0.91 \\
+    Skin      & 1 / 2 / 3 / 5 & 299 / 375 / 460 / 522 & 0 / 47 / 63 / 75 & 100 / 100 / 100 / 100 & 4.98 / 4.98 / 4.92 / 4.89 \\
+    \bottomrule
+  \end{tabular}}
+\end{table}
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=0.8\linewidth]{flow_tradeoff.png}
+  \caption{Vision frame rate versus fingertip error for $N=1,2,3,5$.}
+\end{figure}
+
+\subsection{Gesture confusion matrices}
+\label{app:confusion}
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=0.45\linewidth]{confusion_rules.png}\hfill
+  \includegraphics[width=0.45\linewidth]{confusion_mlp.png}
+  \caption{Confusion matrices on the in-distribution test set: geometric rules (left) and MLP (right). The MLP's
+  only error confuses one \textsc{erase} sample with \textsc{palm}.}
+\end{figure}
+
+\subsection{In-app help}
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=0.48\linewidth]{real_help.png}\hfill
+  \includegraphics[width=0.48\linewidth]{help_keys.png}
+  \caption{The built-in help overlay, shown at start-up and toggled with \texttt{H}: gesture guide for the active
+  tracker over the live camera image (left) and the toolbar and keyboard reference (right).}
+\end{figure}
+
+\subsection{Reproducing the results}
+All parameters are defined in a single configuration file (\texttt{air\_canvas/config.py}) and can be overridden with a
+JSON file. The complete pipeline is reproduced with:
+\begin{verbatim}
+pip install -r requirements.txt
+python setup_models.py            # downloads the MediaPipe hand model
+python record.py --synthetic      # renders the benchmark videos
+python -m air_canvas.gestures.collect_data --synthetic 3000 \
+    --out data/gestures_synthetic.csv
+python evaluate.py --out results/synthetic \
+    --only synth_normal synth_lowlight synth_cluttered
+pytest                            # 84 unit and integration tests
+python -m air_canvas.main         # live application (webcam)
+\end{verbatim}
+\textbf{Assets and licences.} OpenCV~\cite{bradski2000opencv} (Apache 2.0), MediaPipe and the HandLandmarker model
+(Apache 2.0)~\cite{zhang2020mediapipe}, scikit-learn~\cite{pedregosa2011scikit} (BSD-3-Clause), NumPy and pandas
+(BSD-3-Clause), Matplotlib (PSF-based Matplotlib licence). The synthetic data are generated by our own code; the real
+recordings show only one of the authors, who consented to their use. No external datasets were used.
+
+\textbf{Real recordings.} The real evaluation is reproduced with \texttt{python record.py --condition normal
+--countdown 10} (guided protocol) followed by \texttt{python evaluate.py --only real\_normal --out results/real
+--skip-gestures}. The recordings used in this report are included in \texttt{data/eval/} and \texttt{data/live/}.
+
+% =====================================================================================
+\newpage
+\section*{NeurIPS Paper Checklist}
+
+\begin{enumerate}
+
+\item {\bf Claims}
+    \item[] Question: Do the main claims made in the abstract and introduction accurately reflect the paper's contributions and scope?
+    \item[] Answer: \answerYes{}
+    \item[] Justification: The claims in the abstract and Section~\ref{sec:intro} are supported by the results in Section~\ref{sec:experiments}; the synthetic-benchmark caveat and the MediaPipe domain gap are stated in the abstract.
+    \item[] Guidelines:
+    \begin{itemize}
+        \item The answer NA means that the abstract and introduction do not include the claims made in the paper.
+        \item The abstract and/or introduction should clearly state the claims made, including the contributions made in the paper and important assumptions and limitations. A No or NA answer to this question will not be perceived well by the reviewers.
+        \item The claims made should match theoretical and experimental results, and reflect how much the results can be expected to generalize to other settings.
+        \item It is fine to include aspirational goals as motivation as long as it is clear that these goals are not attained by the paper.
+    \end{itemize}
+
+\item {\bf Limitations}
+    \item[] Question: Does the paper discuss the limitations of the work performed by the authors?
+    \item[] Answer: \answerYes{}
+    \item[] Justification: See the Limitations paragraph in Section~\ref{sec:conclusion} and the domain-gap discussion in Section~\ref{sec:experiments}.
+    \item[] Guidelines:
+    \begin{itemize}
+        \item The answer NA means that the paper has no limitation while the answer No means that the paper has limitations, but those are not discussed in the paper.
+        \item The authors are encouraged to create a separate "Limitations" section in their paper.
+        \item The paper should point out any strong assumptions and how robust the results are to violations of these assumptions (e.g., independence assumptions, noiseless settings, model well-specification, asymptotic approximations only holding locally). The authors should reflect on how these assumptions might be violated in practice and what the implications would be.
+        \item The authors should reflect on the scope of the claims made, e.g., if the approach was only tested on a few datasets or with a few runs. In general, empirical results often depend on implicit assumptions, which should be articulated.
+        \item The authors should reflect on the factors that influence the performance of the approach. For example, a facial recognition algorithm may perform poorly when image resolution is low or images are taken in low lighting. Or a speech-to-text system might not be used reliably to provide closed captions for online lectures because it fails to handle technical jargon.
+        \item The authors should discuss the computational efficiency of the proposed algorithms and how they scale with dataset size.
+        \item If applicable, the authors should discuss possible limitations of their approach to address problems of privacy and fairness.
+        \item While the authors might fear that complete honesty about limitations might be used by reviewers as grounds for rejection, a worse outcome might be that reviewers discover limitations that aren't acknowledged in the paper. The authors should use their best judgment and recognize that individual actions in favor of transparency play an important role in developing norms that preserve the integrity of the community. Reviewers will be specifically instructed to not penalize honesty concerning limitations.
+    \end{itemize}
+
+\item {\bf Theory assumptions and proofs}
+    \item[] Question: For each theoretical result, does the paper provide the full set of assumptions and a complete (and correct) proof?
+    \item[] Answer: \answerNA{}
+    \item[] Justification: The paper is empirical and contains no theoretical results.
+    \item[] Guidelines:
+    \begin{itemize}
+        \item The answer NA means that the paper does not include theoretical results.
+        \item All the theorems, formulas, and proofs in the paper should be numbered and cross-referenced.
+        \item All assumptions should be clearly stated or referenced in the statement of any theorems.
+        \item The proofs can either appear in the main paper or the supplemental material, but if they appear in the supplemental material, the authors are encouraged to provide a short proof sketch to provide intuition.
+        \item Inversely, any informal proof provided in the core of the paper should be complemented by formal proofs provided in appendix or supplemental material.
+        \item Theorems and Lemmas that the proof relies upon should be properly referenced.
+    \end{itemize}
+
+    \item {\bf Experimental result reproducibility}
+    \item[] Question: Does the paper fully disclose all the information needed to reproduce the main experimental results of the paper to the extent that it affects the main claims and/or conclusions of the paper (regardless of whether the code and data are provided or not)?
+    \item[] Answer: \answerYes{}
+    \item[] Justification: All algorithms and parameters are given in Section~\ref{sec:method}, the benchmark and metrics in Section~\ref{sec:experiments}, and the exact commands in the appendix.
+    \item[] Guidelines:
+    \begin{itemize}
+        \item The answer NA means that the paper does not include experiments.
+        \item If the paper includes experiments, a No answer to this question will not be perceived well by the reviewers: Making the paper reproducible is important, regardless of whether the code and data are provided or not.
+        \item If the contribution is a dataset and/or model, the authors should describe the steps taken to make their results reproducible or verifiable.
+        \item Depending on the contribution, reproducibility can be accomplished in various ways. For example, if the contribution is a novel architecture, describing the architecture fully might suffice, or if the contribution is a specific model and empirical evaluation, it may be necessary to either make it possible for others to replicate the model with the same dataset, or provide access to the model. In general. releasing code and data is often one good way to accomplish this, but reproducibility can also be provided via detailed instructions for how to replicate the results, access to a hosted model (e.g., in the case of a large language model), releasing of a model checkpoint, or other means that are appropriate to the research performed.
+        \item While NeurIPS does not require releasing code, the conference does require all submissions to provide some reasonable avenue for reproducibility, which may depend on the nature of the contribution. For example
+        \begin{enumerate}
+            \item If the contribution is primarily a new algorithm, the paper should make it clear how to reproduce that algorithm.
+            \item If the contribution is primarily a new model architecture, the paper should describe the architecture clearly and fully.
+            \item If the contribution is a new model (e.g., a large language model), then there should either be a way to access this model for reproducing the results or a way to reproduce the model (e.g., with an open-source dataset or instructions for how to construct the dataset).
+            \item We recognize that reproducibility may be tricky in some cases, in which case authors are welcome to describe the particular way they provide for reproducibility. In the case of closed-source models, it may be that access to the model is limited in some way (e.g., to registered users), but it should be possible for other researchers to have some path to reproducing or verifying the results.
+        \end{enumerate}
+    \end{itemize}
+
+\item {\bf Open access to data and code}
+    \item[] Question: Does the paper provide open access to the data and code, with sufficient instructions to faithfully reproduce the main experimental results, as described in supplemental material?
+    \item[] Answer: \answerYes{}
+    \item[] Justification: The full source code, the benchmark generators, the evaluation script and a README with exact commands are submitted with the report; all data are generated by the code.
+    \item[] Guidelines:
+    \begin{itemize}
+        \item The answer NA means that paper does not include experiments requiring code.
+        \item Please see the NeurIPS code and data submission guidelines (\url{https://nips.cc/public/guides/CodeSubmissionPolicy}) for more details.
+        \item While we encourage the release of code and data, we understand that this might not be possible, so ``No'' is an acceptable answer. Papers cannot be rejected simply for not including code, unless this is central to the contribution (e.g., for a new open-source benchmark).
+        \item The instructions should contain the exact command and environment needed to run to reproduce the results. See the NeurIPS code and data submission guidelines (\url{https://nips.cc/public/guides/CodeSubmissionPolicy}) for more details.
+        \item The authors should provide instructions on data access and preparation, including how to access the raw data, preprocessed data, intermediate data, and generated data, etc.
+        \item The authors should provide scripts to reproduce all experimental results for the new proposed method and baselines. If only a subset of experiments are reproducible, they should state which ones are omitted from the script and why.
+        \item At submission time, to preserve anonymity, the authors should release anonymized versions (if applicable).
+        \item Providing as much information as possible in supplemental material (appended to the paper) is recommended, but including URLs to data and code is permitted.
+    \end{itemize}
+
+\item {\bf Experimental setting/details}
+    \item[] Question: Does the paper specify all the training and test details (e.g., data splits, hyperparameters, how they were chosen, type of optimizer, etc.) necessary to understand the results?
+    \item[] Answer: \answerYes{}
+    \item[] Justification: Data splits, classifier hyperparameters, filter parameters and tracker thresholds are listed in Sections~\ref{sec:method} and~\ref{sec:experiments}; all values are in one configuration file.
+    \item[] Guidelines:
+    \begin{itemize}
+        \item The answer NA means that the paper does not include experiments.
+        \item The experimental setting should be presented in the core of the paper to a level of detail that is necessary to appreciate the results and make sense of them.
+        \item The full details can be provided either with the code, in appendix, or as supplemental material.
+    \end{itemize}
+
+\item {\bf Experiment statistical significance}
+    \item[] Question: Does the paper report error bars suitably and correctly defined or other appropriate information about the statistical significance of the experiments?
+    \item[] Answer: \answerNo{}
+    \item[] Justification: Each configuration was run once on a fixed set of recordings (three synthetic, one real); we report error distributions (median, 90th percentile, CDF) and 5-fold cross-validation mean $\pm$ standard deviation for the classifiers, but no confidence intervals across repeated recordings or users.
+    \item[] Guidelines:
+    \begin{itemize}
+        \item The answer NA means that the paper does not include experiments.
+        \item The authors should answer "Yes" if the results are accompanied by error bars, confidence intervals, or statistical significance tests, at least for the experiments that support the main claims of the paper.
+        \item The factors of variability that the error bars are capturing should be clearly stated (for example, train/test split, initialization, random drawing of some parameter, or overall run with given experimental conditions).
+        \item The method for calculating the error bars should be explained (closed form formula, call to a library function, bootstrap, etc.)
+        \item The assumptions made should be given (e.g., Normally distributed errors).
+        \item It should be clear whether the error bar is the standard deviation or the standard error of the mean.
+        \item It is OK to report 1-sigma error bars, but one should state it. The authors should preferably report a 2-sigma error bar than state that they have a 96\% CI, if the hypothesis of Normality of errors is not verified.
+        \item For asymmetric distributions, the authors should be careful not to show in tables or figures symmetric error bars that would yield results that are out of range (e.g. negative error rates).
+        \item If error bars are reported in tables or plots, The authors should explain in the text how they were calculated and reference the corresponding figures or tables in the text.
+    \end{itemize}
+
+\item {\bf Experiments compute resources}
+    \item[] Question: For each experiment, does the paper provide sufficient information on the computer resources (type of compute workers, memory, time of execution) needed to reproduce the experiments?
+    \item[] Answer: \answerYes{}
+    \item[] Justification: Section~\ref{sec:experiments} states the CPU, memory and software versions; the complete evaluation takes about 3 minutes on a laptop CPU without a GPU.
+    \item[] Guidelines:
+    \begin{itemize}
+        \item The answer NA means that the paper does not include experiments.
+        \item The paper should indicate the type of compute workers CPU or GPU, internal cluster, or cloud provider, including relevant memory and storage.
+        \item The paper should provide the amount of compute required for each of the individual experimental runs as well as estimate the total compute.
+        \item The paper should disclose whether the full research project required more compute than the experiments reported in the paper (e.g., preliminary or failed experiments that didn't make it into the paper).
+    \end{itemize}
+
+\item {\bf Code of ethics}
+    \item[] Question: Does the research conducted in the paper conform, in every respect, with the NeurIPS Code of Ethics \url{https://neurips.cc/public/EthicsGuidelines}?
+    \item[] Answer: \answerYes{}
+    \item[] Justification: The work uses synthetic data, open-source software and webcam recordings of one of the authors only, made with that author's consent.
+    \item[] Guidelines:
+    \begin{itemize}
+        \item The answer NA means that the authors have not reviewed the NeurIPS Code of Ethics.
+        \item If the authors answer No, they should explain the special circumstances that require a deviation from the Code of Ethics.
+        \item The authors should make sure to preserve anonymity (e.g., if there is a special consideration due to laws or regulations in their jurisdiction).
+    \end{itemize}
+
+\item {\bf Broader impacts}
+    \item[] Question: Does the paper discuss both potential positive societal impacts and negative societal impacts of the work performed?
+    \item[] Answer: \answerYes{}
+    \item[] Justification: See the Broader impact paragraph in Section~\ref{sec:conclusion}.
+    \item[] Guidelines:
+    \begin{itemize}
+        \item The answer NA means that there is no societal impact of the work performed.
+        \item If the authors answer NA or No, they should explain why their work has no societal impact or why the paper does not address societal impact.
+        \item Examples of negative societal impacts include potential malicious or unintended uses (e.g., disinformation, generating fake profiles, surveillance), fairness considerations (e.g., deployment of technologies that could make decisions that unfairly impact specific groups), privacy considerations, and security considerations.
+        \item The conference expects that many papers will be foundational research and not tied to particular applications, let alone deployments. However, if there is a direct path to any negative applications, the authors should point it out. For example, it is legitimate to point out that an improvement in the quality of generative models could be used to generate deepfakes for disinformation. On the other hand, it is not needed to point out that a generic algorithm for optimizing neural networks could enable people to train models that generate Deepfakes faster.
+        \item The authors should consider possible harms that could arise when the technology is being used as intended and functioning correctly, harms that could arise when the technology is being used as intended but gives incorrect results, and harms following from (intentional or unintentional) misuse of the technology.
+        \item If there are negative societal impacts, the authors could also discuss possible mitigation strategies (e.g., gated release of models, providing defenses in addition to attacks, mechanisms for monitoring misuse, mechanisms to monitor how a system learns from feedback over time, improving the efficiency and accessibility of ML).
+    \end{itemize}
+
+\item {\bf Safeguards}
+    \item[] Question: Does the paper describe safeguards that have been put in place for responsible release of data or models that have a high risk for misuse (e.g., pretrained language models, image generators, or scraped datasets)?
+    \item[] Answer: \answerNA{}
+    \item[] Justification: No high-risk models or scraped datasets are released; the only learned models are small gesture classifiers trained on synthetic landmarks.
+    \item[] Guidelines:
+    \begin{itemize}
+        \item The answer NA means that the paper poses no such risks.
+        \item Released models that have a high risk for misuse or dual-use should be released with necessary safeguards to allow for controlled use of the model, for example by requiring that users adhere to usage guidelines or restrictions to access the model or implementing safety filters.
+        \item Datasets that have been scraped from the Internet could pose safety risks. The authors should describe how they avoided releasing unsafe images.
+        \item We recognize that providing effective safeguards is challenging, and many papers do not require this, but we encourage authors to take this into account and make a best faith effort.
+    \end{itemize}
+
+\item {\bf Licenses for existing assets}
+    \item[] Question: Are the creators or original owners of assets (e.g., code, data, models), used in the paper, properly credited and are the license and terms of use explicitly mentioned and properly respected?
+    \item[] Answer: \answerYes{}
+    \item[] Justification: All libraries and the MediaPipe model are cited, and their licences are listed in the appendix.
+    \item[] Guidelines:
+    \begin{itemize}
+        \item The answer NA means that the paper does not use existing assets.
+        \item The authors should cite the original paper that produced the code package or dataset.
+        \item The authors should state which version of the asset is used and, if possible, include a URL.
+        \item The name of the license (e.g., CC-BY 4.0) should be included for each asset.
+        \item For scraped data from a particular source (e.g., website), the copyright and terms of service of that source should be provided.
+        \item If assets are released, the license, copyright information, and terms of use in the package should be provided. For popular datasets, \url{paperswithcode.com/datasets} has curated licenses for some datasets. Their licensing guide can help determine the license of a dataset.
+        \item For existing datasets that are re-packaged, both the original license and the license of the derived asset (if it has changed) should be provided.
+        \item If this information is not available online, the authors are encouraged to reach out to the asset's creators.
+    \end{itemize}
+
+\item {\bf New assets}
+    \item[] Question: Are new assets introduced in the paper well documented and is the documentation provided alongside the assets?
+    \item[] Answer: \answerYes{}
+    \item[] Justification: The code, the synthetic benchmark generator and the recordings are documented in the accompanying README (setup, usage, data collection, training and evaluation); the only person in the recordings is one of the authors.
+    \item[] Guidelines:
+    \begin{itemize}
+        \item The answer NA means that the paper does not release new assets.
+        \item Researchers should communicate the details of the dataset/code/model as part of their submissions via structured templates. This includes details about training, license, limitations, etc.
+        \item The paper should discuss whether and how consent was obtained from people whose asset is used.
+        \item At submission time, remember to anonymize your assets (if applicable). You can either create an anonymized URL or include an anonymized zip file.
+    \end{itemize}
+
+\item {\bf Crowdsourcing and research with human subjects}
+    \item[] Question: For crowdsourcing experiments and research with human subjects, does the paper include the full text of instructions given to participants and screenshots, if applicable, as well as details about compensation (if any)?
+    \item[] Answer: \answerNA{}
+    \item[] Justification: No crowdsourcing or human-subject study was conducted; the only recorded person is one of the authors.
+    \item[] Guidelines:
+    \begin{itemize}
+        \item The answer NA means that the paper does not involve crowdsourcing nor research with human subjects.
+        \item Including this information in the supplemental material is fine, but if the main contribution of the paper involves human subjects, then as much detail as possible should be included in the main paper.
+        \item According to the NeurIPS Code of Ethics, workers involved in data collection, curation, or other labor should be paid at least the minimum wage in the country of the data collector.
+    \end{itemize}
+
+\item {\bf Institutional review board (IRB) approvals or equivalent for research with human subjects}
+    \item[] Question: Does the paper describe potential risks incurred by study participants, whether such risks were disclosed to the subjects, and whether Institutional Review Board (IRB) approvals (or an equivalent approval/review based on the requirements of your country or institution) were obtained?
+    \item[] Answer: \answerNA{}
+    \item[] Justification: No participants other than the authors were involved, so no IRB review was required.
+    \item[] Guidelines:
+    \begin{itemize}
+        \item The answer NA means that the paper does not involve crowdsourcing nor research with human subjects.
+        \item Depending on the country in which research is conducted, IRB approval (or equivalent) may be required for any human subjects research. If you obtained IRB approval, you should clearly state this in the paper.
+        \item We recognize that the procedures for this may vary significantly between institutions and locations, and we expect authors to adhere to the NeurIPS Code of Ethics and the guidelines for their institution.
+        \item For initial submissions, do not include any information that would break anonymity (if applicable), such as the institution conducting the review.
+    \end{itemize}
+
+\item {\bf Declaration of LLM usage}
+    \item[] Question: Does the paper describe the usage of LLMs if it is an important, original, or non-standard component of the core methods in this research? Note that if the LLM is used only for writing, editing, or formatting purposes and does not impact the core methodology, scientific rigorousness, or originality of the research, declaration is not required.
+    \item[] Answer: \answerNA{}
+    \item[] Justification: LLMs are not a component of the proposed method.
+    \item[] Guidelines:
+    \begin{itemize}
+        \item The answer NA means that the core method development in this research does not involve LLMs as any important, original, or non-standard components.
+        \item Please refer to our LLM policy (\url{https://neurips.cc/Conferences/2025/LLM}) for what should or should not be described.
+    \end{itemize}
+
+\end{enumerate}
+
+\end{document}

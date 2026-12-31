@@ -1,0 +1,12 @@
+              precision    recall  f1-score   support
+
+        draw      1.000     1.000     1.000       125
+       hover      1.000     1.000     1.000       125
+       erase      1.000     0.992     0.996       125
+        palm      0.992     1.000     0.996       125
+        fist      1.000     1.000     1.000       125
+       pinch      1.000     1.000     1.000       125
+
+    accuracy                          0.999       750
+   macro avg      0.999     0.999     0.999       750
+weighted avg      0.999     0.999     0.999       750

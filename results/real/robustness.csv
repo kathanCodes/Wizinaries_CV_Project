@@ -1,0 +1,9 @@
+video,condition,tracker,clahe,detected_pct,median_err_px,gesture_acc_pct,reference
+real_normal,normal,mediapipe,False,75.48387096774194,0.0,82.89855072463767,MediaPipe
+real_normal,normal,mediapipe,True,76.34408602150538,1.6269542533377161,82.89855072463767,MediaPipe
+real_normal,normal,color,False,100.0,265.58579873236187,,MediaPipe
+real_normal,normal,color,True,98.9247311827957,275.77401858089524,,MediaPipe
+real_normal,normal,skin,False,100.0,208.8047268991326,6.086956521739131,MediaPipe
+real_normal,normal,skin,True,100.0,210.63639866664863,4.3478260869565215,MediaPipe
+real_normal,normal,skin_bgsub,False,100.0,96.14140208256885,28.985507246376812,MediaPipe
+real_normal,normal,skin_bgsub,True,100.0,164.23828688853266,8.695652173913043,MediaPipe

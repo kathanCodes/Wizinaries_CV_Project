@@ -1,0 +1,11 @@
+# Tested together on Windows 11 / Python 3.12.3 (2026-11-07).
+# NOTE: mediapipe depends on opencv-contrib-python, which already contains cv2 (incl. cv2.aruco).
+# Do not also install opencv-python: two cv2 packages in one environment conflict.
+opencv-contrib-python==5.0.0.93
+mediapipe==1.2.2
+numpy==2.5.4
+scikit-learn==1.9.1
+joblib==1.6.0
+matplotlib==3.11.2
+pandas==3.1.1
+pytest==9.2.0
