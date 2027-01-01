@@ -6,6 +6,7 @@
 4. (optional) Left hands are mirrored onto right hands so one model serves both.
 Result: 21 x (x, y) = 42 features, plus 5 fingertip-to-wrist distances = 47 features.
 """
+
 from __future__ import annotations
 
 import math

@@ -4,6 +4,7 @@ It stands in for MediaPipe on synthetic frames (MediaPipe only partially detects
 hand), so the rule/model gesture recogniser, filters and UI can be exercised end-to-end.
 Not used for any reported accuracy number.
 """
+
 from __future__ import annotations
 
 import numpy as np
@@ -31,8 +32,12 @@ class SyntheticTracker(Tracker):
         norm[:, 1] /= h
         norm[:, 2] /= w
         return HandObservation(
-            detected=True, fingertip=(float(lm[INDEX_TIP, 0]), float(lm[INDEX_TIP, 1])), landmarks=lm,
-            landmarks_norm=norm, handedness=meta.get("handedness", "Right"), confidence=1.0,
+            detected=True,
+            fingertip=(float(lm[INDEX_TIP, 0]), float(lm[INDEX_TIP, 1])),
+            landmarks=lm,
+            landmarks_norm=norm,
+            handedness=meta.get("handedness", "Right"),
+            confidence=1.0,
         )
 
     def draw_debug(self, canvas: np.ndarray, obs: HandObservation) -> None:

@@ -2,6 +2,7 @@
 
 Usage:  python setup_models.py [--force]
 """
+
 from __future__ import annotations
 
 import argparse
@@ -28,7 +29,7 @@ def download(force: bool = False) -> Path:
     urllib.request.urlretrieve(MODEL_URL, tmp)
     tmp.replace(MODEL_PATH)
     digest = hashlib.sha256(MODEL_PATH.read_bytes()).hexdigest()[:16]
-    print(f"[setup] saved {MODEL_PATH} ({MODEL_PATH.stat().st_size/1e6:.1f} MB, sha256 {digest}...)")
+    print(f"[setup] saved {MODEL_PATH} ({MODEL_PATH.stat().st_size / 1e6:.1f} MB, sha256 {digest}...)")
     return MODEL_PATH
 
 

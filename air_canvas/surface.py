@@ -12,6 +12,7 @@ Four corners give 8 equations; the Direct Linear Transform takes h as the null v
 Corners come from mouse clicks, four ArUco markers (ids 0..3 placed TL, TR, BR, BL) or
 automatic detection of the largest bright quadrilateral (a sheet of paper).
 """
+
 from __future__ import annotations
 
 import argparse
@@ -91,7 +92,7 @@ class SurfaceMapper:
         corners, ids, _ = self._aruco.detectMarkers(cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY))
         if ids is None:
             return False
-        found = {int(i): c.reshape(4, 2) for i, c in zip(ids.ravel(), corners)}
+        found = {int(i): c.reshape(4, 2) for i, c in zip(ids.ravel(), corners, strict=False)}
         if not all(k in found for k in range(4)):
             return False
         # Marker corner order is TL, TR, BR, BL of the marker itself -> take the outer one.
@@ -129,8 +130,15 @@ class SurfaceMapper:
         if len(self.corners) == 4:
             cv2.polylines(frame, [np.int32(self.corners)], True, (0, 200, 255), 2, cv2.LINE_AA)
         elif self.corners:
-            cv2.putText(frame, f"click corner {len(self.corners) + 1}/4 (TL,TR,BR,BL)", (10, frame.shape[0] - 70),
-                        cv2.FONT_HERSHEY_SIMPLEX, 0.55, (0, 200, 255), 2)
+            cv2.putText(
+                frame,
+                f"click corner {len(self.corners) + 1}/4 (TL,TR,BR,BL)",
+                (10, frame.shape[0] - 70),
+                cv2.FONT_HERSHEY_SIMPLEX,
+                0.55,
+                (0, 200, 255),
+                2,
+            )
 
 
 def make_aruco_sheet(path: Path, cfg: SurfaceConfig | None = None, size=(1754, 1240), marker_px=220) -> Path:
@@ -139,9 +147,14 @@ def make_aruco_sheet(path: Path, cfg: SurfaceConfig | None = None, size=(1754, 1
     d = cv2.aruco.getPredefinedDictionary(getattr(cv2.aruco, cfg.aruco_dict))
     sheet = np.full((size[1], size[0]), 255, np.uint8)
     m = 40
-    pos = [(m, m), (size[0] - m - marker_px, m), (size[0] - m - marker_px, size[1] - m - marker_px), (m, size[1] - m - marker_px)]
+    pos = [
+        (m, m),
+        (size[0] - m - marker_px, m),
+        (size[0] - m - marker_px, size[1] - m - marker_px),
+        (m, size[1] - m - marker_px),
+    ]
     for i, (x, y) in enumerate(pos):
-        sheet[y:y + marker_px, x:x + marker_px] = cv2.aruco.generateImageMarker(d, i, marker_px)
+        sheet[y : y + marker_px, x : x + marker_px] = cv2.aruco.generateImageMarker(d, i, marker_px)
     path.parent.mkdir(parents=True, exist_ok=True)
     cv2.imwrite(str(path), sheet)
     return path

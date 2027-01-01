@@ -3,10 +3,11 @@
 The values are plain dataclass fields so they can be changed from code, tests or a JSON
 override file (``Config.load_overrides``) without touching the algorithms.
 """
+
 from __future__ import annotations
 
 import json
-from dataclasses import asdict, dataclass, field, fields, is_dataclass
+from dataclasses import dataclass, field, fields, is_dataclass
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -154,7 +155,7 @@ class Config:
     surface: SurfaceConfig = field(default_factory=SurfaceConfig)
     ui: UIConfig = field(default_factory=UIConfig)
 
-    def load_overrides(self, path: str | Path) -> "Config":
+    def load_overrides(self, path: str | Path) -> Config:
         """Apply ``{"section": {"field": value}}`` overrides from a JSON file."""
         data = json.loads(Path(path).read_text())
         for section, values in data.items():

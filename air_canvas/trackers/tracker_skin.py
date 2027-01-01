@@ -13,6 +13,7 @@ Pipeline
    fingers = valid_defects + 1 (or 0/1 decided by the farthest hull point when no defect).
 6. Fingertip = hull point farthest from the palm centre (above the palm, to ignore the forearm).
 """
+
 from __future__ import annotations
 
 import math
@@ -157,8 +158,12 @@ class SkinTracker(Tracker):
         if not res.found:
             return HandObservation(detected=False, gesture_hint=NONE, debug=debug)
         return HandObservation(
-            detected=True, fingertip=res.fingertip, finger_count=res.finger_count,
-            gesture_hint=FINGERS_TO_GESTURE.get(res.finger_count, NONE), confidence=1.0, debug=debug,
+            detected=True,
+            fingertip=res.fingertip,
+            finger_count=res.finger_count,
+            gesture_hint=FINGERS_TO_GESTURE.get(res.finger_count, NONE),
+            confidence=1.0,
+            debug=debug,
         )
 
     def draw_debug(self, canvas: np.ndarray, obs: HandObservation) -> None:
@@ -177,5 +182,12 @@ class SkinTracker(Tracker):
             cv2.circle(canvas, res.palm_center, 3, (255, 0, 255), -1)
         if res.fingertip:
             cv2.circle(canvas, tuple(int(v) for v in res.fingertip), 7, (0, 255, 0), 2)
-        cv2.putText(canvas, f"fingers={res.finger_count}", (res.palm_center[0] - 40, res.palm_center[1] + 20) if res.palm_center else (10, 60),
-                    cv2.FONT_HERSHEY_SIMPLEX, 0.6, (255, 0, 255), 2)
+        cv2.putText(
+            canvas,
+            f"fingers={res.finger_count}",
+            (res.palm_center[0] - 40, res.palm_center[1] + 20) if res.palm_center else (10, 60),
+            cv2.FONT_HERSHEY_SIMPLEX,
+            0.6,
+            (255, 0, 255),
+            2,
+        )

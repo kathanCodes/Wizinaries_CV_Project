@@ -1,4 +1,5 @@
 """Toolbar with dwell-to-click buttons, HUD, countdown ring and debug thumbnails."""
+
 from __future__ import annotations
 
 from dataclasses import dataclass
@@ -36,12 +37,19 @@ class Toolbar:
         specs: list[tuple[str, str, tuple | None]] = [(f"color:{n}", n[:3], c) for n, c in cfg.colors]
         specs += [("eraser", "ERASE", None)]
         specs += [(f"size:{i}", "", None) for i in range(len(cfg.brush_sizes))]
-        specs += [("undo", "UNDO", None), ("redo", "REDO", None), ("clear", "CLEAR", None),
-                  ("save", "SAVE", None), ("view", "VIEW", None)]
+        specs += [
+            ("undo", "UNDO", None),
+            ("redo", "REDO", None),
+            ("clear", "CLEAR", None),
+            ("save", "SAVE", None),
+            ("view", "VIEW", None),
+        ]
         bw = width / len(specs)
         h = cfg.toolbar_h
-        self.buttons = [Button(a, (int(i * bw), 0, int((i + 1) * bw) - int(i * bw), h), lbl, col)
-                        for i, (a, lbl, col) in enumerate(specs)]
+        self.buttons = [
+            Button(a, (int(i * bw), 0, int((i + 1) * bw) - int(i * bw), h), lbl, col)
+            for i, (a, lbl, col) in enumerate(specs)
+        ]
 
     def hit(self, p) -> Button | None:
         for b in self.buttons:
@@ -61,8 +69,11 @@ class Toolbar:
         roi[:] = (roi.astype(np.float32) * 0.35 + 40).astype(np.uint8)  # darkened strip
         for b in self.buttons:
             x, y, w, bh = b.rect
-            active = (b.action == f"color:{color_name}" and not eraser) or (b.action == "eraser" and eraser) \
+            active = (
+                (b.action == f"color:{color_name}" and not eraser)
+                or (b.action == "eraser" and eraser)
                 or b.action == f"size:{size_idx}"
+            )
             if b.color is not None:
                 cv2.circle(img, b.center, min(w, bh) // 2 - 7, b.color, -1, cv2.LINE_AA)
             elif b.action.startswith("size:"):
@@ -70,7 +81,9 @@ class Toolbar:
                 cv2.circle(img, b.center, r, (235, 235, 235), -1, cv2.LINE_AA)
             else:
                 (tw, th), _ = cv2.getTextSize(b.label, FONT, 0.36, 1)
-                cv2.putText(img, b.label, (x + (w - tw) // 2, y + (bh + th) // 2), FONT, 0.36, (235, 235, 235), 1, cv2.LINE_AA)
+                cv2.putText(
+                    img, b.label, (x + (w - tw) // 2, y + (bh + th) // 2), FONT, 0.36, (235, 235, 235), 1, cv2.LINE_AA
+                )
             if active:
                 cv2.rectangle(img, (x + 2, y + 2), (x + w - 3, y + bh - 3), (0, 255, 255), 2)
             if hovered == b.action:
@@ -130,7 +143,7 @@ def draw_hud(img, lines: list[str], origin=(8, None)) -> None:
     box_h = lh * len(lines) + 8
     y0 = h - box_h - 6 if origin[1] is None else origin[1]
     w = max(cv2.getTextSize(s, FONT, 0.45, 1)[0][0] for s in lines) + 14
-    roi = img[y0:y0 + box_h, origin[0]:origin[0] + w]
+    roi = img[y0 : y0 + box_h, origin[0] : origin[0] + w]
     roi[:] = (roi.astype(np.float32) * 0.45).astype(np.uint8)
     for i, s in enumerate(lines):
         cv2.putText(img, s, (origin[0] + 7, y0 + 18 + i * lh), FONT, 0.45, (255, 255, 255), 1, cv2.LINE_AA)
@@ -154,7 +167,7 @@ def debug_thumbnails(img: np.ndarray, masks: dict[str, np.ndarray], width: int, 
         if small.ndim == 2:
             small = cv2.cvtColor(small, cv2.COLOR_GRAY2BGR)
         x = img.shape[1] - width - 4
-        img[y:y + th, x:x + width] = small
+        img[y : y + th, x : x + width] = small
         cv2.rectangle(img, (x, y), (x + width - 1, y + th - 1), (0, 255, 255), 1)
         cv2.putText(img, name, (x + 4, y + 14), FONT, 0.42, (0, 255, 255), 1, cv2.LINE_AA)
         y += th + 4
@@ -165,5 +178,5 @@ def paste_preview(img: np.ndarray, preview: np.ndarray, scale: float) -> None:
     h, w = img.shape[:2]
     pw, ph = int(w * scale), int(h * scale)
     small = cv2.resize(preview, (pw, ph), interpolation=cv2.INTER_AREA)
-    img[h - ph - 6:h - 6, w - pw - 6:w - 6] = small
+    img[h - ph - 6 : h - 6, w - pw - 6 : w - 6] = small
     cv2.rectangle(img, (w - pw - 7, h - ph - 7), (w - 6, h - 6), (60, 60, 60), 1)

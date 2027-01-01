@@ -1,4 +1,5 @@
 """Vector stroke model with undo/redo, rendering and PNG export."""
+
 from __future__ import annotations
 
 import time
@@ -106,7 +107,7 @@ class Canvas:
             if kind != "erase":
                 cv2.circle(color_img, ip[0], thick * 2 + 4, color, -1, cv2.LINE_8, shift=2)
             return
-        for a, b in zip(ip[:-1], ip[1:]):
+        for a, b in zip(ip[:-1], ip[1:], strict=False):
             # OpenCV draws thick lines with round caps -> round joins between segments.
             cv2.line(alpha, a, b, a_val, thick, cv2.LINE_AA, shift=2)
             if kind != "erase":
@@ -133,8 +134,9 @@ class Canvas:
         col, al = layer or self.render_layer()
         # out = bg * (1 - a) + col * a, computed with saturating uint8 OpenCV ops (fast).
         a3 = cv2.merge((al, al, al))
-        return cv2.add(cv2.multiply(background, cv2.bitwise_not(a3), scale=1 / 255.0),
-                       cv2.multiply(col, a3, scale=1 / 255.0))
+        return cv2.add(
+            cv2.multiply(background, cv2.bitwise_not(a3), scale=1 / 255.0), cv2.multiply(col, a3, scale=1 / 255.0)
+        )
 
     def render_board(self, bg=(255, 255, 255)) -> np.ndarray:
         w, h = self.size

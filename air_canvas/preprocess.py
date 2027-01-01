@@ -2,6 +2,7 @@
 
 mirror -> (optional) resize -> Gaussian blur -> (optional) CLAHE on the L channel of LAB.
 """
+
 from __future__ import annotations
 
 import cv2
@@ -30,7 +31,9 @@ class Preprocessor:
         # 2) Optional resize (keeps aspect ratio) to trade accuracy for speed.
         if self.cfg.resize_width and out.shape[1] != self.cfg.resize_width:
             scale = self.cfg.resize_width / out.shape[1]
-            out = cv2.resize(out, (self.cfg.resize_width, int(round(out.shape[0] * scale))), interpolation=cv2.INTER_AREA)
+            out = cv2.resize(
+                out, (self.cfg.resize_width, int(round(out.shape[0] * scale))), interpolation=cv2.INTER_AREA
+            )
         # 3) Optional CLAHE on lightness only, so hue/chroma (used by colour & skin
         #    segmentation) are preserved while dark images gain local contrast.
         if self.use_clahe:

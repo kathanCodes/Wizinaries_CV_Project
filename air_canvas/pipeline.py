@@ -3,6 +3,7 @@
 preprocess -> detect (tracker, or optical flow between detections) -> gesture (+debounce)
 -> temporal filter. Each stage is timed in milliseconds.
 """
+
 from __future__ import annotations
 
 import time
@@ -15,8 +16,8 @@ from .config import NONE, Config
 from .gestures import GestureRecognizer
 from .gestures.debounce import Debouncer
 from .preprocess import Preprocessor
-from .tracking import OpticalFlowTracker, PointFilter, make_filter
 from .trackers import HandObservation, Tracker, make_tracker
+from .tracking import OpticalFlowTracker, PointFilter, make_filter
 
 
 @dataclass
@@ -33,8 +34,15 @@ class FrameResult:
 
 
 class VisionPipeline:
-    def __init__(self, cfg: Config, tracker: str = "mediapipe", gestures: str = "rules", filt: str = "oneeuro",
-                 detect_every: int = 1, clahe: bool = False) -> None:
+    def __init__(
+        self,
+        cfg: Config,
+        tracker: str = "mediapipe",
+        gestures: str = "rules",
+        filt: str = "oneeuro",
+        detect_every: int = 1,
+        clahe: bool = False,
+    ) -> None:
         self.cfg = cfg
         self.pre = Preprocessor(cfg.preprocess, mirror=cfg.capture.mirror, clahe=clahe)
         self.tracker: Tracker = make_tracker(tracker, cfg)
@@ -86,7 +94,9 @@ class VisionPipeline:
                     support = None
                     if obs.landmarks is not None:  # points along the index finger
                         seg = obs.landmarks[[5, 6, 7, 8], :2]
-                        support = np.vstack([seg[i] + (seg[i + 1] - seg[i]) * s for i in range(3) for s in (0, 0.33, 0.66)])
+                        support = np.vstack(
+                            [seg[i] + (seg[i + 1] - seg[i]) * s for i in range(3) for s in (0, 0.33, 0.66)]
+                        )
                     mask = obs.debug.get("hand_mask", obs.debug.get("hsv_mask"))
                     self.flow.init(gray, obs.fingertip, support=support, mask=mask)
                     self._last_obs = obs

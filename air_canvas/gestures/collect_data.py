@@ -8,6 +8,7 @@ Synthetic: python -m air_canvas.gestures.collect_data --synthetic 3000 --out dat
 Raw pixel landmarks (x, y, z for 21 points) are stored, *not* features, so the
 normalisation can be changed later without re-recording.
 """
+
 from __future__ import annotations
 
 import argparse
@@ -53,8 +54,16 @@ def synthesize(n: int, out: Path, variation: float = 0.8, noise: float = 0.03, s
     for k in range(n):
         g = GESTURE_CLASSES[k % len(GESTURE_CLASSES)]
         hd = "Left" if rng.random() < 0.5 else "Right"
-        lm = make_hand(g, rng, wrist=(rng.uniform(150, 490), rng.uniform(250, 420)), palm_px=90,
-                       angle_deg=rng.uniform(-30, 30), handedness=hd, variation=variation, noise=noise)
+        lm = make_hand(
+            g,
+            rng,
+            wrist=(rng.uniform(150, 490), rng.uniform(250, 420)),
+            palm_px=90,
+            angle_deg=rng.uniform(-30, 30),
+            handedness=hd,
+            variation=variation,
+            noise=noise,
+        )
         rows.append(row(g, hd, "synthetic", lm))
     if out.exists():
         out.unlink()
@@ -88,9 +97,13 @@ def record(args: argparse.Namespace) -> None:  # pragma: no cover - needs a came
         y = 24
         for i, g in enumerate(GESTURE_CLASSES):
             txt = f"{i + 1}:{g} {counts[g]}" + ("  <REC>" if g == active else "")
-            cv2.putText(vis, txt, (10, y), cv2.FONT_HERSHEY_SIMPLEX, 0.6, (0, 0, 255) if g == active else (0, 255, 0), 2)
+            cv2.putText(
+                vis, txt, (10, y), cv2.FONT_HERSHEY_SIMPLEX, 0.6, (0, 0, 255) if g == active else (0, 255, 0), 2
+            )
             y += 24
-        cv2.putText(vis, "1-6 record class, SPACE pause, Q quit", (10, 470), cv2.FONT_HERSHEY_SIMPLEX, 0.55, (255, 255, 0), 2)
+        cv2.putText(
+            vis, "1-6 record class, SPACE pause, Q quit", (10, 470), cv2.FONT_HERSHEY_SIMPLEX, 0.55, (255, 255, 0), 2
+        )
         cv2.imshow("collect gestures", vis)
         k = cv2.waitKey(1) & 0xFF
         if k in (ord("q"), 27):

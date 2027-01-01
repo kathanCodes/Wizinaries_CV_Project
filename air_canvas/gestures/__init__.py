@@ -1,4 +1,5 @@
 """Gesture recognition: rules, learned model, features and debouncing."""
+
 from __future__ import annotations
 
 import numpy as np
@@ -17,6 +18,7 @@ class GestureRecognizer:
         self.model = None
         if mode == "model":
             from .model_classifier import ModelGestureClassifier
+
             self.model = ModelGestureClassifier(cfg)
 
     def __call__(self, obs: HandObservation) -> str:

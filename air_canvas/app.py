@@ -1,4 +1,5 @@
 """Application layer: gesture -> whiteboard actions (Controller) and the main loop (AirCanvasApp)."""
+
 from __future__ import annotations
 
 import argparse
@@ -9,17 +10,25 @@ import cv2
 import numpy as np
 
 from .canvas import Canvas
-from .config import DRAW, ERASE, FIST, HOVER, NONE, OUTPUT_DIR, PALM, PINCH, Config
+from .config import DRAW, ERASE, HOVER, NONE, OUTPUT_DIR, PALM, PINCH, Config
+from .help import PAGES as HELP_PAGES
+from .help import draw_help
 from .pipeline import FrameResult, VisionPipeline
 from .sources import Frame, Source, SyntheticSource, VideoSource, WebcamSource
 from .surface import SurfaceMapper
 from .synthetic import SyntheticVideo, demo_segments
-from .tracking import FILTERS
 from .trackers import TRACKERS
-from .help import PAGES as HELP_PAGES
-from .help import draw_help
-from .ui import (DwellClicker, Toolbar, debug_thumbnails, draw_banner, draw_cursor, draw_hud,
-                 draw_progress_ring, paste_preview)
+from .tracking import FILTERS
+from .ui import (
+    DwellClicker,
+    Toolbar,
+    debug_thumbnails,
+    draw_banner,
+    draw_cursor,
+    draw_hud,
+    draw_progress_ring,
+    paste_preview,
+)
 
 # Interaction modes
 M_DRAW, M_HOVER, M_ERASE, M_CLEAR, M_IDLE, M_SELECT = "draw", "hover", "erase", "clear", "idle", "select"
@@ -158,8 +167,10 @@ def build_source(args, cfg: Config, toolbar_for_demo: Toolbar | None) -> Source:
     if args.source == "demo":
         w, h = cfg.capture.width, cfg.capture.height
         segs = demo_segments(toolbar_for_demo.center, w, h)
-        return SyntheticSource(SyntheticVideo(segs, condition=args.demo_condition, size=(w, h), fps=30.0,
-                                              marker=True), loop=not args.max_frames)
+        return SyntheticSource(
+            SyntheticVideo(segs, condition=args.demo_condition, size=(w, h), fps=30.0, marker=True),
+            loop=not args.max_frames,
+        )
     if args.source == "video":
         if not args.video:
             raise SystemExit("--source video needs --video PATH")
@@ -178,8 +189,9 @@ class AirCanvasApp:
             h, w = int(round(h * cfg.preprocess.resize_width / w)), cfg.preprocess.resize_width
         self.toolbar = Toolbar(cfg.ui, w)
         self.source = build_source(args, cfg, self.toolbar)
-        self.pipeline = VisionPipeline(cfg, args.tracker, args.gestures, args.filter, args.detect_every,
-                                       clahe=args.preprocess == "clahe")
+        self.pipeline = VisionPipeline(
+            cfg, args.tracker, args.gestures, args.filter, args.detect_every, clahe=args.preprocess == "clahe"
+        )
         self.mapper = SurfaceMapper(cfg.surface) if args.surface else None
         canvas_size = self.mapper.size if self.mapper else (w, h)
         self.canvas = Canvas(canvas_size)
@@ -240,31 +252,56 @@ class AirCanvasApp:
             if res.raw_tip is not None:
                 cv2.circle(out, tuple(int(v) for v in res.raw_tip), 4, (0, 0, 255), -1)  # raw measurement
             if res.prediction is not None:
-                cv2.drawMarker(out, tuple(int(v) for v in res.prediction), (255, 0, 255), cv2.MARKER_TILTED_CROSS, 14, 2)
+                cv2.drawMarker(
+                    out, tuple(int(v) for v in res.prediction), (255, 0, 255), cv2.MARKER_TILTED_CROSS, 14, 2
+                )
             masks = self.pipeline.tracker.debug_masks(res.obs)
             if self.mapper is not None and self.mapper.ready:
                 masks["rectified"] = self.mapper.rectify(frame)
             debug_thumbnails(out, masks, self.cfg.ui.debug_thumb_w, self.cfg.ui.toolbar_h + 4)
         if self.help_page is not None:  # help overlay replaces the HUD while open
-            draw_help(out, self.help_page, self.pipeline.tracker.name, self.pipeline.filter_name,
-                      self.args.gestures, ctrl.pen_mode)
+            draw_help(
+                out,
+                self.help_page,
+                self.pipeline.tracker.name,
+                self.pipeline.filter_name,
+                self.args.gestures,
+                ctrl.pen_mode,
+            )
             return out
         lines = [
             f"FPS {self.fps:5.1f} | tracker {self.pipeline.tracker.name} | filter {self.pipeline.filter_name}"
             f" | gestures {self.args.gestures}",
             f"hand {'YES' if res.obs.detected else 'no '} | gesture {res.gesture} | mode {ctrl.mode}"
             f" | {'ERASER' if ctrl.eraser_tool else ctrl.color_name} {ctrl.brush}px | view {ctrl.view}"
-            + (" | flow" if res.used_flow else "") + " | H: help",
+            + (" | flow" if res.used_flow else "")
+            + " | H: help",
         ]
         if self.debug:
             lines.append(" ".join(f"{k} {v:.1f}" for k, v in self._timing_avg.items()) + " ms")
         draw_hud(out, lines)
         msgs = [m for m in ctrl.messages if m.until > t]
         if msgs:
-            cv2.putText(out, msgs[-1].text, (10, self.cfg.ui.toolbar_h + 26), cv2.FONT_HERSHEY_SIMPLEX, 0.7,
-                        (0, 0, 0), 4, cv2.LINE_AA)
-            cv2.putText(out, msgs[-1].text, (10, self.cfg.ui.toolbar_h + 26), cv2.FONT_HERSHEY_SIMPLEX, 0.7,
-                        (0, 255, 255), 2, cv2.LINE_AA)
+            cv2.putText(
+                out,
+                msgs[-1].text,
+                (10, self.cfg.ui.toolbar_h + 26),
+                cv2.FONT_HERSHEY_SIMPLEX,
+                0.7,
+                (0, 0, 0),
+                4,
+                cv2.LINE_AA,
+            )
+            cv2.putText(
+                out,
+                msgs[-1].text,
+                (10, self.cfg.ui.toolbar_h + 26),
+                cv2.FONT_HERSHEY_SIMPLEX,
+                0.7,
+                (0, 255, 255),
+                2,
+                cv2.LINE_AA,
+            )
         return out
 
     # ---------------------------------------------------------------- input
@@ -284,8 +321,14 @@ class AirCanvasApp:
             return True
         if k in (ord("q"), 27):
             return False
-        keymap = {ord("c"): "clear", ord("s"): "save", ord("z"): "undo", ord("y"): "redo", ord("v"): "view",
-                  ord("e"): "eraser"}
+        keymap = {
+            ord("c"): "clear",
+            ord("s"): "save",
+            ord("z"): "undo",
+            ord("y"): "redo",
+            ord("v"): "view",
+            ord("e"): "eraser",
+        }
         if k in keymap:
             c.apply(keymap[k], t)
         elif ord("1") <= k <= ord("6"):
@@ -300,8 +343,11 @@ class AirCanvasApp:
             self.debug = not self.debug
         elif k == ord("t"):
             cur = self.pipeline.tracker.name
-            nxt = self.tracker_cycle[(self.tracker_cycle.index(cur) + 1) % len(self.tracker_cycle)] \
-                if cur in self.tracker_cycle else self.tracker_cycle[0]
+            nxt = (
+                self.tracker_cycle[(self.tracker_cycle.index(cur) + 1) % len(self.tracker_cycle)]
+                if cur in self.tracker_cycle
+                else self.tracker_cycle[0]
+            )
             try:
                 self.pipeline.set_tracker(nxt)
                 c.flash(f"Tracker: {nxt}", t)
@@ -363,8 +409,9 @@ class AirCanvasApp:
             self.writer.write(fr.image)  # raw frames => the session can be re-processed exactly
         res = self.pipeline.process(fr.image, fr.t, fr.meta)
         # while the help overlay is open the hand is tracked but nothing is drawn
-        self.ctrl.step(None if self.help_page is not None else res.tip,
-                       NONE if self.help_page is not None else res.gesture, fr.t)
+        self.ctrl.step(
+            None if self.help_page is not None else res.tip, NONE if self.help_page is not None else res.gesture, fr.t
+        )
         a = time.perf_counter()
         out = self.render(res, fr.t)
         if self.mapper is not None and self.mapper.ready and not headless:
@@ -383,8 +430,12 @@ class AirCanvasApp:
         self.stats["flow"] += int(res.used_flow)
         if getattr(self.args, "record_output", None):
             if self.out_writer is None:
-                self.out_writer = cv2.VideoWriter(self.args.record_output, cv2.VideoWriter_fourcc(*"mp4v"),
-                                                  self.source.fps, (out.shape[1], out.shape[0]))
+                self.out_writer = cv2.VideoWriter(
+                    self.args.record_output,
+                    cv2.VideoWriter_fourcc(*"mp4v"),
+                    self.source.fps,
+                    (out.shape[1], out.shape[0]),
+                )
             self.out_writer.write(out)
         if self.args.save_last and self.args.max_frames and self.stats["frames"] >= self.args.max_frames:
             cv2.imwrite(self.args.save_last, out)

@@ -3,11 +3,12 @@
 Usage from the CLI:  python -m air_canvas.main --calibrate color   (or skin)
 Keys inside the window: S = save to JSON, R = reset to defaults, Q/Esc = quit.
 """
+
 from __future__ import annotations
 
 import json
+from collections.abc import Callable, Iterator
 from pathlib import Path
-from typing import Callable, Iterator
 
 import cv2
 import numpy as np
@@ -40,7 +41,10 @@ def run_calibration(
     convert: int,
     channel_names: tuple[str, str, str],
     channel_max: tuple[int, int, int],
-    lower, upper, save_path: Path, title: str,
+    lower,
+    upper,
+    save_path: Path,
+    title: str,
     preprocess: Callable[[np.ndarray], np.ndarray] | None = None,
 ) -> tuple[tuple, tuple]:
     """Show live mask while the user tunes six trackbars; returns the final range."""
