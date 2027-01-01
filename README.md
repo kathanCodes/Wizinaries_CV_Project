@@ -5,6 +5,7 @@
 ![OpenCV 5](https://img.shields.io/badge/OpenCV-5.0-5c3ee8)
 ![MediaPipe](https://img.shields.io/badge/MediaPipe-HandLandmarker-0097a7)
 ![Ruff](https://img.shields.io/badge/lint-ruff-d7ff64)
+[![Live demo](https://img.shields.io/badge/demo-live-38bdf8)](https://air-canvas-demo-alpha.vercel.app)
 
 Draw in the air with your index finger, or with a coloured marker cap, in front of a webcam, and the strokes appear live on a virtual whiteboard. This is a Computer Vision course project by **Team Wizinaries**, so the focus is the vision pipeline. It has:
 
@@ -105,7 +106,7 @@ air-canvas --demo                                       # no webcam needed: scri
 air-canvas                                              # webcam, MediaPipe, rule gestures, One Euro
 ```
 
-To try the browser demo, run `cd web && python3 scripts/serve.py` and open <http://127.0.0.1:8000>.
+To try it without installing anything, open the **[live browser demo](https://air-canvas-demo-alpha.vercel.app)**. To run the demo locally instead, run `cd web && python3 scripts/serve.py` and open <http://127.0.0.1:8000>.
 
 [SETUP.md](SETUP.md) lists every command-line option and key, and covers real-surface mode, data collection, training, evaluation and troubleshooting.
 
@@ -155,7 +156,7 @@ The browser end-to-end test runs in headless Chromium with a fake camera and the
 
 ## Deployment
 
-The desktop app needs local camera and window access, so it is not hosted. The **browser demo** is a static site that needs no build step and no backend: video frames are processed on the visitor's device and never uploaded. It deploys to the Vercel Hobby (free) plan with `web/` as the root directory; `web/vercel.json` sets the CSP and `Permissions-Policy: camera=(self)` headers. See [SETUP.md](SETUP.md#deploying-the-browser-demo).
+The desktop app needs local camera and window access, so it is not hosted. The **browser demo** is a static site that needs no build step and no backend: video frames are processed on the visitor's device and never uploaded. It is live on the Vercel Hobby (free) plan at **<https://air-canvas-demo-alpha.vercel.app>**; `web/vercel.json` sets the CSP and `Permissions-Policy: camera=(self)` headers. The end-to-end test also runs against the live site (`E2E_URL=… npm run e2e`). See [SETUP.md](SETUP.md#deploying-the-browser-demo).
 
 ## Roadmap
 

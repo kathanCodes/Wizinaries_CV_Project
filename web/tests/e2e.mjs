@@ -1,18 +1,19 @@
 // End-to-end smoke test in headless Chromium with a fake camera. Needs network access to
 // cdn.jsdelivr.net / storage.googleapis.com (the MediaPipe runtime and model).
-// Run from web/:  npm run e2e   (installs Playwright on first use)
+// Run from web/:  npm run e2e        (local server with the vercel.json headers)
+//          E2E_URL=https://… npm run e2e   (an existing deployment)
 import { spawn } from "node:child_process";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import { chromium } from "playwright";
 
 const PORT = 8765;
-const BASE = `http://127.0.0.1:${PORT}/`;
+const BASE = process.env.E2E_URL ?? `http://127.0.0.1:${PORT}/`;
 const shot = process.argv[2] ?? "e2e.png";
 const fx = JSON.parse(fs.readFileSync(new URL("./fixtures.json", import.meta.url))).gestures;
 const lmOf = (label) => fx.find((f) => f.label === label).lm;
 
-const server = spawn("python3", ["scripts/serve.py", String(PORT)], { stdio: "ignore" });
+const server = process.env.E2E_URL ? null : spawn("python3", ["scripts/serve.py", String(PORT)], { stdio: "ignore" });
 const browser = await chromium.launch({ args: ["--use-fake-device-for-media-stream", "--use-fake-ui-for-media-stream"] });
 try {
   for (let i = 0; i < 50; i++) {
@@ -81,5 +82,5 @@ try {
   console.log("e2e: all checks passed");
 } finally {
   await browser.close();
-  server.kill();
+  server?.kill();
 }

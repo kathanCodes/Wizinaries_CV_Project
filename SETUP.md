@@ -153,6 +153,8 @@ If `web/tests/fixtures.json` needs regenerating after a change to the Python rul
 
 ### Deploying the browser demo
 
+The demo is live at <https://air-canvas-demo-alpha.vercel.app> (Vercel project `air-canvas-demo`, Hobby plan). To check a deployment, run `E2E_URL=https://air-canvas-demo-alpha.vercel.app/ npm run e2e`.
+
 The site is static, so no build command or environment variables are needed. On the Vercel Hobby (free) plan:
 
 1. Import the GitHub repository in Vercel (**Add New → Project**).

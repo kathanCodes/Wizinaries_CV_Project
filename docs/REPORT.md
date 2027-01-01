@@ -180,7 +180,7 @@ On the synthetic landmark gesture set, the rules reach 100 % accuracy, against 9
 
 The desktop application needs direct access to the camera and to OS windows, so no web host can run it; it is installed locally (SETUP.md).
 
-The browser demo is a static site of about 27 kB. The MediaPipe runtime and the 7.8 MB model are fetched from public CDNs and then cached by the browser. It needs no build step and no server-side code, so it fits the Vercel Hobby (free) plan with `web/` as the root directory. `vercel.json` supplies the headers listed in §5. A public deployment requires the GitHub repository to exist; at the time of writing the project was version-controlled locally, and pushing the repository is the remaining step (README, Deployment).
+The browser demo is a static site of about 27 kB. The MediaPipe runtime and the 7.8 MB model are fetched from public CDNs and then cached by the browser. It needs no build step and no server-side code, so it fits the Vercel Hobby (free) plan. It is deployed at <https://air-canvas-demo-alpha.vercel.app> (project `air-canvas-demo`). After deployment, every served file was compared with the repository by SHA-1 (all identical), the security headers of §5 were confirmed on the live responses, and the end-to-end test passed against the live URL. Once the GitHub repository exists, connecting it to the Vercel project (root directory `web`) will redeploy on every push.
 
 ## 8. Limitations and Future Work
 
