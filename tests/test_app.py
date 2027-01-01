@@ -1,4 +1,5 @@
 """Stroke model, undo/redo, controller interaction logic and the end-to-end --demo loop."""
+
 import numpy as np
 import pytest
 
@@ -130,11 +131,14 @@ def test_pinch_pen_mode_swaps_roles():
     assert ctrl.gesture_to_mode(DRAW) != M_DRAW
 
 
-@pytest.mark.parametrize("extra", [
-    ["--tracker", "synthetic", "--filter", "kalman"],
-    ["--tracker", "skin", "--detect-every", "3", "--filter", "oneeuro", "--debug"],
-    ["--tracker", "color", "--surface", "--view", "board", "--preprocess", "clahe"],
-])
+@pytest.mark.parametrize(
+    "extra",
+    [
+        ["--tracker", "synthetic", "--filter", "kalman"],
+        ["--tracker", "skin", "--detect-every", "3", "--filter", "oneeuro", "--debug"],
+        ["--tracker", "color", "--surface", "--view", "board", "--preprocess", "clahe"],
+    ],
+)
 def test_demo_mode_runs_end_to_end(extra):
     from air_canvas.app import AirCanvasApp
     from air_canvas.main import build_config, parse_args
@@ -187,3 +191,35 @@ def test_help_key_cycles_pages_and_pauses_drawing():
     app.help_page = 0  # with help open the scripted hand must not draw anything
     stats = app.run()
     assert stats["strokes"] == 0 and stats["actions"] == []
+
+
+def test_webcam_source_tolerates_dropped_frames(monkeypatch):
+    """A few failed reads (USB hiccups) must not end the session; a dead camera must."""
+    import numpy as np
+
+    from air_canvas import sources
+
+    class FakeCap:
+        def __init__(self, *a):
+            self.reads = [False, False, True, False, True] + [False] * 40
+
+        def isOpened(self):
+            return True
+
+        def set(self, *a):
+            return True
+
+        def get(self, prop):
+            return {sources.cv2.CAP_PROP_FRAME_WIDTH: 640, sources.cv2.CAP_PROP_FRAME_HEIGHT: 480}.get(prop, 30)
+
+        def read(self):
+            ok = self.reads.pop(0) if self.reads else False
+            return ok, (np.zeros((480, 640, 3), np.uint8) if ok else None)
+
+        def release(self):
+            pass
+
+    monkeypatch.setattr(sources.cv2, "VideoCapture", FakeCap)
+    monkeypatch.setattr(sources.time, "sleep", lambda s: None)
+    frames = list(sources.WebcamSource(0, 640, 480, 30))
+    assert [f.index for f in frames] == [0, 1]

@@ -1,10 +1,11 @@
 """Stage 1: frame capture from a webcam, a video file or the synthetic demo generator."""
+
 from __future__ import annotations
 
 import sys
 import time
+from collections.abc import Iterator
 from dataclasses import dataclass, field
-from typing import Iterator
 
 import cv2
 import numpy as np
@@ -42,21 +43,32 @@ class WebcamSource(Source):
         if not self.cap.isOpened():
             self.cap = cv2.VideoCapture(index)
         if not self.cap.isOpened():
-            raise RuntimeError(f"Cannot open camera {index}. Try --camera 1, close other apps using it, "
-                               "or run with --demo / --source video.")
+            raise RuntimeError(
+                f"Cannot open camera {index}. Try --camera 1, close other apps using it, "
+                "or run with --demo / --source video."
+            )
         self.cap.set(cv2.CAP_PROP_FRAME_WIDTH, width)
         self.cap.set(cv2.CAP_PROP_FRAME_HEIGHT, height)
         self.cap.set(cv2.CAP_PROP_FPS, fps)
         self.fps = self.cap.get(cv2.CAP_PROP_FPS) or fps
         self.size = (int(self.cap.get(cv2.CAP_PROP_FRAME_WIDTH)), int(self.cap.get(cv2.CAP_PROP_FRAME_HEIGHT)))
 
+    #: Consecutive failed reads tolerated before the camera is treated as disconnected.
+    #: USB webcams occasionally drop a frame; a single failure used to end the session.
+    max_failed_reads = 30
+
     def __iter__(self):
-        t0, i = time.perf_counter(), 0
+        t0, i, failed = time.perf_counter(), 0, 0
         while True:
             a = time.perf_counter()
             ok, img = self.cap.read()
             if not ok:
-                break
+                failed += 1
+                if failed > self.max_failed_reads:
+                    break
+                time.sleep(0.01)
+                continue
+            failed = 0
             yield Frame(img, time.perf_counter() - t0, i, capture_ms=(time.perf_counter() - a) * 1000)
             i += 1
 
