@@ -153,7 +153,7 @@ If `web/tests/fixtures.json` needs regenerating after a change to the Python rul
 
 ### Deploying the browser demo
 
-The demo is live at <https://air-canvas-demo-alpha.vercel.app> (Vercel project `air-canvas-demo`, Hobby plan). To check a deployment, run `E2E_URL=https://air-canvas-demo-alpha.vercel.app/ npm run e2e`.
+The demo is live at <https://kathan-air-canvas.vercel.app> (Vercel project `kathan-air-canvas`, Hobby plan). The project is linked to this repository, so every push to `main` redeploys it. To check a deployment, run `E2E_URL=https://kathan-air-canvas.vercel.app/ npm run e2e`.
 
 The site is static, so no build command or environment variables are needed. On the Vercel Hobby (free) plan:
 
@@ -197,6 +197,7 @@ Any static host that serves HTTPS works too (GitHub Pages, Netlify, Render stati
 | Skin tracker grabs the background / face | `--bgsub` (keep the hand out of view for the first second), calibrate YCrCb, avoid wooden / beige backgrounds behind the hand |
 | Colour tracker jumps | something else in view has the marker colour — choose a rarer colour and re-calibrate; increase `color.min_area` |
 | `mediapipe` fails to install | it ships binary wheels only for some 64-bit CPython versions — check pypi.org/project/mediapipe for your OS and use a supported Python (3.12 is tested here); upgrade pip (`python -m pip install -U pip`); on Apple Silicon use a native arm64 Python. The colour and skin trackers work without MediaPipe. |
+| `libGLESv2.so.2` or `libEGL.so.1`: cannot open shared object file | MediaPipe needs the EGL and OpenGL ES libraries, which headless Linux servers and containers often lack: `sudo apt-get install -y libegl1 libgles2` |
 | `hand_landmarker.task missing` | run `python setup_models.py` (behind a proxy: download the URL above manually into `models/`) |
 | `air-canvas: command not found` | run `pip install -e . --no-deps` in the activated venv, or use `python -m air_canvas.main` |
 | `--gestures model` fails | train first: `python -m air_canvas.gestures.train` |
