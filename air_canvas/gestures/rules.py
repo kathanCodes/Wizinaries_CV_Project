@@ -9,6 +9,7 @@ when its tip is far from the pinky MCP relative to palm size, farther than the t
 joint, and on the thumb side of the index MCP, i.e. it sticks out of the palm. The
 ``handedness`` argument is accepted for API symmetry but not needed by these tests.
 """
+
 from __future__ import annotations
 
 import numpy as np
@@ -38,7 +39,7 @@ def fingers_up(lm: np.ndarray, cfg: GestureConfig, handedness: str | None = None
     axis = p[PINKY[0]] - p[INDEX[0]]
     thumb = thumb and float(np.dot(p[4] - p[INDEX[0]], axis)) < 0.15 * float(np.dot(axis, axis))
     up.append(bool(thumb))
-    for mcp, pip, _dip, tip in (INDEX, MIDDLE, RING, PINKY):
+    for _mcp, pip, _dip, tip in (INDEX, MIDDLE, RING, PINKY):
         up.append(bool(np.linalg.norm(p[tip] - w) > cfg.finger_extend_ratio * np.linalg.norm(p[pip] - w)))
     return up
 

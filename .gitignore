@@ -1,6 +1,19 @@
 .venv/
+venv/
 __pycache__/
 *.pyc
+*.egg-info/
 .pytest_cache/
+.ruff_cache/
 models/*.task
 output/
+# large inputs left out of the repository (see README): demo video, raw sessions, benchmark videos
+media/*.mp4
+data/live/
+data/eval/*.mp4
+data/*_calib.json
+
+# Web demo
+web/node_modules/
+web/e2e.png
+.vercel/

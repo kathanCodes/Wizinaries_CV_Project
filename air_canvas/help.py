@@ -5,6 +5,7 @@ to the active tracker, because each tracker supports a different input vocabular
 landmark trackers (MediaPipe, synthetic) recognise six hand poses, the skin tracker counts
 extended fingers, and the colour tracker only knows whether the marker is visible.
 """
+
 from __future__ import annotations
 
 import cv2
@@ -68,7 +69,7 @@ def draw_hand_icon(img, center, fingers=(0, 1, 0, 0, 0), pinch: bool = False, ma
     cv2.rectangle(img, (cx - 11, palm_top), (cx + 11, palm_bot), ICON_EDGE, 1, cv2.LINE_AA)
     xs = (-8, -3, 3, 8)  # index, middle, ring, pinky
     lengths = (17, 19, 17, 13)
-    for i, (dx, ln) in enumerate(zip(xs, lengths)):
+    for i, (dx, ln) in enumerate(zip(xs, lengths, strict=False)):
         up = fingers[i + 1]
         if pinch and i == 0:
             continue
@@ -93,18 +94,25 @@ def draw_hand_icon(img, center, fingers=(0, 1, 0, 0, 0), pinch: bool = False, ma
 def _gesture_rows(tracker: str, pen_mode: str) -> tuple[str, list[tuple[dict, str, str]]]:
     """(intro, rows) where each row is (icon kwargs, title, description)."""
     if tracker == "color":
-        intro = ("Colour-marker mode: wear a blue cap or sticker on your index fingertip. "
-                 "Gestures are not used - the marker itself is the pen.")
+        intro = (
+            "Colour-marker mode: wear a blue cap or sticker on your index fingertip. "
+            "Gestures are not used - the marker itself is the pen."
+        )
         rows = [
             (dict(fingers=_POSES["draw"], marker=True), "MARKER VISIBLE", "Pen down - the marker draws."),
             (dict(fingers=_POSES["fist"]), "MARKER HIDDEN", "Pen up - close your hand or cover the marker."),
-            (dict(fingers=_POSES["draw"], marker=True), "MARKER ON TOOLBAR",
-             "Hold still 0.4 s over a button to click it (never draws)."),
+            (
+                dict(fingers=_POSES["draw"], marker=True),
+                "MARKER ON TOOLBAR",
+                "Hold still 0.4 s over a button to click it (never draws).",
+            ),
         ]
         return intro, rows
     if tracker == "skin":
-        intro = ("Bare-hand mode (skin colour + convex hull): the gesture is the NUMBER of extended "
-                 "fingers. Use a plain background and keep your face out of view.")
+        intro = (
+            "Bare-hand mode (skin colour + convex hull): the gesture is the NUMBER of extended "
+            "fingers. Use a plain background and keep your face out of view."
+        )
         rows = [
             (dict(fingers=_POSES["draw"]), "1 FINGER  - DRAW", "Pen down at the highest fingertip."),
             (dict(fingers=_POSES["hover"]), "2 FINGERS - HOVER", "Move the cursor / click toolbar buttons."),
@@ -116,26 +124,43 @@ def _gesture_rows(tracker: str, pen_mode: str) -> tuple[str, list[tuple[dict, st
     intro = "Hold one hand 40-80 cm from the camera, palm facing it. Each pose switches the tool:"
     pinch_draws = pen_mode == "pinch"
     rows = [
-        (dict(fingers=_POSES["draw"]), "INDEX FINGER - " + ("CURSOR" if pinch_draws else "DRAW"),
-         "Move the cursor (pinch mode)." if pinch_draws else "Pen down - draw with your index fingertip."),
-        (dict(fingers=_POSES["hover"]), "TWO FINGERS - SELECT", "Move without drawing; hold 0.4 s on a button to click."),
+        (
+            dict(fingers=_POSES["draw"]),
+            "INDEX FINGER - " + ("CURSOR" if pinch_draws else "DRAW"),
+            "Move the cursor (pinch mode)." if pinch_draws else "Pen down - draw with your index fingertip.",
+        ),
+        (
+            dict(fingers=_POSES["hover"]),
+            "TWO FINGERS - SELECT",
+            "Move without drawing; hold 0.4 s on a button to click.",
+        ),
         (dict(fingers=_POSES["erase"]), "THREE FINGERS - ERASE", "Rub out strokes under the eraser circle."),
         (dict(fingers=_POSES["palm"]), "OPEN PALM - CLEAR", "Hold 1 s to wipe the board (undo with Z)."),
         (dict(fingers=_POSES["fist"]), "FIST - STOP", "Lift the pen / end the current stroke."),
-        (dict(pinch=True), "PINCH - " + ("DRAW" if pinch_draws else "OPTIONAL PEN"),
-         "Pen down while thumb and index touch." if pinch_draws else "Press P to draw by pinching instead."),
+        (
+            dict(pinch=True),
+            "PINCH - " + ("DRAW" if pinch_draws else "OPTIONAL PEN"),
+            "Pen down while thumb and index touch." if pinch_draws else "Press P to draw by pinching instead.",
+        ),
     ]
     return intro, rows
 
 
 _KEYS = [
-    ("H", "help: next page / close"), ("Q / Esc", "quit (Esc closes help)"),
-    ("1 - 6", "pen colour"), ("+ / -", "brush size"),
-    ("E", "eraser tool on / off"), ("C", "clear the board"),
-    ("Z / Y", "undo / redo"), ("S", "save PNG to output/"),
-    ("V", "camera / whiteboard view"), ("D", "debug view (masks, timings)"),
-    ("T", "switch tracker"), ("F", "switch smoothing filter"),
-    ("P", "pen gesture: index / pinch"), ("B", "background subtraction (skin)"),
+    ("H", "help: next page / close"),
+    ("Q / Esc", "quit (Esc closes help)"),
+    ("1 - 6", "pen colour"),
+    ("+ / -", "brush size"),
+    ("E", "eraser tool on / off"),
+    ("C", "clear the board"),
+    ("Z / Y", "undo / redo"),
+    ("S", "save PNG to output/"),
+    ("V", "camera / whiteboard view"),
+    ("D", "debug view (masks, timings)"),
+    ("T", "switch tracker"),
+    ("F", "switch smoothing filter"),
+    ("P", "pen gesture: index / pinch"),
+    ("B", "background subtraction (skin)"),
 ]
 
 _TRACKER_NAMES = {
@@ -179,14 +204,39 @@ def draw_help(img: np.ndarray, page: int, tracker: str, filt: str, gestures: str
             _text(img, desc, (pad + 62, y + 22), 0.42, MUTED)
             y += row_h
         if tracker in ("mediapipe", "synthetic"):
-            _paragraph(img, "Pointing at the toolbar never draws. A gesture must be stable for 4 frames.",
-                       pad, y + 2, inner_w, 0.4, ACCENT)
+            _paragraph(
+                img,
+                "Pointing at the toolbar never draws. A gesture must be stable for 4 frames.",
+                pad,
+                y + 2,
+                inner_w,
+                0.4,
+                ACCENT,
+            )
     elif page == 1:
         _text(img, "TOOLBAR (top of the window)", (pad, y), 0.47, WHITE, 1, FONT_BOLD)
-        y = _paragraph(img, "Point at a button in SELECT mode (two fingers) and hold still: a yellow ring "
-                            "fills and the button clicks after 0.4 s.", pad, y + 20, inner_w, 0.42, MUTED)
-        y = _paragraph(img, "Colours | ERASE | 3 brush sizes | UNDO | REDO | CLEAR | SAVE | VIEW "
-                            "(camera / whiteboard)", pad, y + 2, inner_w, 0.42, WHITE) + 10
+        y = _paragraph(
+            img,
+            "Point at a button in SELECT mode (two fingers) and hold still: a yellow ring "
+            "fills and the button clicks after 0.4 s.",
+            pad,
+            y + 20,
+            inner_w,
+            0.42,
+            MUTED,
+        )
+        y = (
+            _paragraph(
+                img,
+                "Colours | ERASE | 3 brush sizes | UNDO | REDO | CLEAR | SAVE | VIEW (camera / whiteboard)",
+                pad,
+                y + 2,
+                inner_w,
+                0.42,
+                WHITE,
+            )
+            + 10
+        )
         _text(img, "KEYBOARD", (pad, y), 0.47, WHITE, 1, FONT_BOLD)
         y += 22
         col_w = inner_w // 2
@@ -196,10 +246,30 @@ def draw_help(img: np.ndarray, page: int, tracker: str, filt: str, gestures: str
             _text(img, key, (cx, cy), 0.42, ACCENT, 1, FONT_BOLD)
             _text(img, what, (cx + 70, cy), 0.42, WHITE)
     else:
-        y = _paragraph(img, "Air Canvas is a real-time computer-vision whiteboard. Every camera frame "
-                            "goes through:", pad, y, inner_w, 0.42, WHITE) + 2
-        y = _paragraph(img, "camera > preprocessing > hand detection > fingertip > gesture > smoothing "
-                            "> whiteboard", pad + 10, y, inner_w - 10, 0.42, ACCENT) + 8
+        y = (
+            _paragraph(
+                img,
+                "Air Canvas is a real-time computer-vision whiteboard. Every camera frame goes through:",
+                pad,
+                y,
+                inner_w,
+                0.42,
+                WHITE,
+            )
+            + 2
+        )
+        y = (
+            _paragraph(
+                img,
+                "camera > preprocessing > hand detection > fingertip > gesture > smoothing > whiteboard",
+                pad + 10,
+                y,
+                inner_w - 10,
+                0.42,
+                ACCENT,
+            )
+            + 8
+        )
         facts = [
             ("Trackers (T)", "MediaPipe deep landmarks | colour marker | bare-hand skin + convex hull"),
             ("Filters (F)", "One Euro (default) | EMA | Kalman | none - compare jitter vs lag"),
@@ -211,10 +281,12 @@ def draw_help(img: np.ndarray, page: int, tracker: str, filt: str, gestures: str
         y += 4
         _text(img, "TIPS FOR BEST RESULTS", (pad, y), 0.47, WHITE, 1, FONT_BOLD)
         y += 20
-        for tip in ("Light your hand from the front; avoid a bright window behind you.",
-                    "Use a plain background and keep only one hand in view.",
-                    "Move steadily - the smoothing filter removes small shakes.",
-                    "Press D to see what the computer sees (masks, landmarks, timings)."):
+        for tip in (
+            "Light your hand from the front; avoid a bright window behind you.",
+            "Use a plain background and keep only one hand in view.",
+            "Move steadily - the smoothing filter removes small shakes.",
+            "Press D to see what the computer sees (masks, landmarks, timings).",
+        ):
             y = _paragraph(img, "- " + tip, pad, y, inner_w, 0.42, MUTED)
 
     footer = "H: next page     Esc: close help     Q: quit"

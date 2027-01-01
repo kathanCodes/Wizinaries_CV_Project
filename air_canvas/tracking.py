@@ -3,6 +3,7 @@
 Every filter implements ``update(point | None, t_seconds) -> point | None`` and ``reset()``.
 ``None`` input means "no detection this frame".
 """
+
 from __future__ import annotations
 
 import math
@@ -150,8 +151,9 @@ class KalmanFilter2D(PointFilter):
         self.kf.transitionMatrix = F
         q = self.accel_std**2
         a, b, c = dt**4 / 4, dt**3 / 2, dt**2
-        self.kf.processNoiseCov = (q * np.array(
-            [[a, 0, b, 0], [0, a, 0, b], [b, 0, c, 0], [0, b, 0, c]])).astype(np.float32)
+        self.kf.processNoiseCov = (q * np.array([[a, 0, b, 0], [0, a, 0, b], [b, 0, c, 0], [0, b, 0, c]])).astype(
+            np.float32
+        )
 
     def update(self, p, t):
         if not self.initialised:
@@ -212,15 +214,19 @@ class OpticalFlowTracker:
 
     def __init__(self, cfg: FlowConfig) -> None:
         self.cfg = cfg
-        self.lk = dict(winSize=(cfg.win_size, cfg.win_size), maxLevel=cfg.max_level,
-                       criteria=(cv2.TERM_CRITERIA_EPS | cv2.TERM_CRITERIA_COUNT, 20, 0.03))
+        self.lk = dict(
+            winSize=(cfg.win_size, cfg.win_size),
+            maxLevel=cfg.max_level,
+            criteria=(cv2.TERM_CRITERIA_EPS | cv2.TERM_CRITERIA_COUNT, 20, 0.03),
+        )
         self.prev_gray: np.ndarray | None = None
         self.tip: np.ndarray | None = None
         self.pts: np.ndarray | None = None  # (N, 1, 2) support points
         self.last_good = 0  # number of points that passed the FB check (debug)
 
-    def init(self, gray: np.ndarray, tip: Point, support: np.ndarray | None = None,
-             mask: np.ndarray | None = None) -> None:
+    def init(
+        self, gray: np.ndarray, tip: Point, support: np.ndarray | None = None, mask: np.ndarray | None = None
+    ) -> None:
         """Start tracking from a detection. ``support``: points on the finger; ``mask``: hand/pen mask."""
         self.prev_gray, self.tip = gray, np.asarray(tip, np.float32)
         r, s = self.cfg.patch_radius, self.cfg.grid_step

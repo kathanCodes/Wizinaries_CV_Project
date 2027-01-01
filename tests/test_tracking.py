@@ -1,4 +1,5 @@
 """EMA / One Euro / Kalman behaviour and Lucas-Kanade optical flow."""
+
 import cv2
 import numpy as np
 

@@ -8,11 +8,12 @@ real recordings (record.py) should be used for the final numbers.
 Coordinates: palm units with the wrist at the origin, image y pointing down, right hand,
 palm facing the camera in the *mirrored* (selfie) view, so the thumb is on the -x side.
 """
+
 from __future__ import annotations
 
 import math
+from collections.abc import Callable
 from dataclasses import dataclass, field
-from typing import Callable
 
 import cv2
 import numpy as np
@@ -48,7 +49,7 @@ def _finger_chain(mcp, lengths, spread_deg, curl) -> list[tuple[float, float, fl
     """Forward kinematics of a planar finger that flexes towards the camera (-z)."""
     d = np.array([math.sin(math.radians(spread_deg)), -math.cos(math.radians(spread_deg))])
     pts, p, z, phi = [], np.array(mcp, float), 0.0, 0.0
-    for L, flex in zip(lengths, _FLEX):
+    for L, flex in zip(lengths, _FLEX, strict=False):
         phi += math.radians(flex * curl)
         p = p + d * L * math.cos(phi)
         z -= L * math.sin(phi)
@@ -63,7 +64,7 @@ def hand_pose(curls: tuple[float, ...], pinch: bool = False) -> np.ndarray:
         mcp, lens, spread = _FINGERS[name]
         base = 5 + 4 * i
         lm[base] = (*mcp, 0.0)
-        lm[base + 1: base + 4] = _finger_chain(mcp, lens, spread, curls[i + 1])
+        lm[base + 1 : base + 4] = _finger_chain(mcp, lens, spread, curls[i + 1])
     lm[1] = (*_THUMB_CMC, 0.0)
     if pinch:
         # Thumb tip meets the index tip; MCP/IP on a bulged path towards it.
@@ -81,7 +82,7 @@ def hand_pose(curls: tuple[float, ...], pinch: bool = False) -> np.ndarray:
         flex_t = (20.0 * c, 40.0 * c, 40.0 * c)
         d = np.array([math.sin(math.radians(ang)), -math.cos(math.radians(ang))])
         p, z, phi = np.array(_THUMB_CMC), 0.0, 0.0
-        for k, (L, f) in enumerate(zip(_THUMB_LEN, flex_t)):
+        for k, (L, f) in enumerate(zip(_THUMB_LEN, flex_t, strict=False)):
             phi += math.radians(f)
             p = p + d * L * math.cos(phi)
             z -= L * math.sin(phi)
@@ -190,7 +191,7 @@ def render_hand(
         d = chain[3] - chain[2]
         n = np.linalg.norm(d) + 1e-9
         chain[3] = chain[3] - d / n * max(0.0, r - 2)
-        for a, b in zip(chain[:-1], chain[1:]):
+        for a, b in zip(chain[:-1], chain[1:], strict=False):
             cv2.line(mask, tuple(np.int32(a)), tuple(np.int32(b)), 255, 2 * r, cv2.LINE_AA)
     # Shading: vertical gradient + low-frequency noise so the hand is not a flat colour.
     # Only the hand's bounding box is blended (much faster than full-frame float maths).
@@ -205,7 +206,14 @@ def render_hand(
         roi[:] = np.clip(roi.astype(np.float32) * (1 - alpha) + colour * alpha, 0, 255).astype(np.uint8)
     # Knuckle creases (thin darker lines) for a bit of realism.
     for base in (5, 9, 13, 17):
-        cv2.line(img, tuple(np.int32(pts[base])), tuple(np.int32(pts[base + 1])), tuple(int(c * 0.9) for c in skin), 1, cv2.LINE_AA)
+        cv2.line(
+            img,
+            tuple(np.int32(pts[base])),
+            tuple(np.int32(pts[base + 1])),
+            tuple(int(c * 0.9) for c in skin),
+            1,
+            cv2.LINE_AA,
+        )
     if marker:
         cv2.circle(img, tuple(np.int32(pts[8])), max(4, int(palm * 0.12)), MARKER_BGR, -1, cv2.LINE_AA)
     return img
@@ -267,6 +275,7 @@ def lerp_path(a, b) -> PathFn:
     def f(u: float):
         s = 0.5 - 0.5 * math.cos(math.pi * u)  # ease in/out
         return (a[0] + (b[0] - a[0]) * s, a[1] + (b[1] - a[1]) * s)
+
     return f
 
 
@@ -275,7 +284,10 @@ def hold(p) -> PathFn:
 
 
 def circle_path(c, r, turns=1.0, phase=0.0) -> PathFn:
-    return lambda u: (c[0] + r * math.cos(phase + 2 * math.pi * turns * u), c[1] + r * math.sin(phase + 2 * math.pi * turns * u))
+    return lambda u: (
+        c[0] + r * math.cos(phase + 2 * math.pi * turns * u),
+        c[1] + r * math.sin(phase + 2 * math.pi * turns * u),
+    )
 
 
 def lissajous_path(c, ax, ay, fx=2, fy=3) -> PathFn:
@@ -314,7 +326,7 @@ class SyntheticVideo:
         self._tremor -= cv2.blur(self._tremor.reshape(-1, 1, 2), (1, 31)).reshape(-1, 2)  # keep it zero-mean
 
     def segment_at(self, t: float) -> tuple[Segment, float]:
-        for s, a, b in zip(self.segments, self._bounds[:-1], self._bounds[1:]):
+        for s, a, b in zip(self.segments, self._bounds[:-1], self._bounds[1:], strict=False):
             if t < b:
                 return s, (t - a) / max(b - a, 1e-9)
         return self.segments[-1], 1.0
@@ -333,8 +345,13 @@ class SyntheticVideo:
             tip_xy = (float(lm[8, 0]), float(lm[8, 1]))
         img = apply_condition(img, self.condition, rng)
         meta = {
-            "t": t, "segment": seg.name, "gesture": seg.gesture, "landmarks": lm, "handedness": "Right",
-            "tip": tip_xy, "condition": self.condition,
+            "t": t,
+            "segment": seg.name,
+            "gesture": seg.gesture,
+            "landmarks": lm,
+            "handedness": "Right",
+            "tip": tip_xy,
+            "condition": self.condition,
         }
         return cv2.flip(img, 1), meta
 

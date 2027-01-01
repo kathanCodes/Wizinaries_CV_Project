@@ -1,4 +1,5 @@
 """Command-line entry point.  Run:  python -m air_canvas.main --help"""
+
 from __future__ import annotations
 
 import argparse
@@ -20,16 +21,24 @@ def parse_args(argv=None) -> argparse.Namespace:
     ap.add_argument("--camera", type=int, default=0)
     ap.add_argument("--video", type=str, default=None)
     ap.add_argument("--loop", action="store_true", help="loop the input video")
-    ap.add_argument("--tracker", choices=["mediapipe", "color", "skin", "synthetic"], default=None,
-                    help="default: mediapipe (synthetic in --demo)")
+    ap.add_argument(
+        "--tracker",
+        choices=["mediapipe", "color", "skin", "synthetic"],
+        default=None,
+        help="default: mediapipe (synthetic in --demo)",
+    )
     ap.add_argument("--gestures", choices=["rules", "model"], default="rules")
     ap.add_argument("--filter", choices=["none", "ema", "oneeuro", "kalman"], default="oneeuro")
     ap.add_argument("--detect-every", type=int, default=1, help="run the detector every N frames, LK flow in between")
     ap.add_argument("--preprocess", choices=["none", "clahe"], default="none")
     ap.add_argument("--surface", action="store_true", help="homography / real-surface mode")
     ap.add_argument("--record", type=str, default=None, help="save raw input frames to this .mp4")
-    ap.add_argument("--record-output", type=str, default=None,
-                    help="save the rendered application view (UI, strokes, HUD) to this .mp4")
+    ap.add_argument(
+        "--record-output",
+        type=str,
+        default=None,
+        help="save the rendered application view (UI, strokes, HUD) to this .mp4",
+    )
     ap.add_argument("--pen", choices=["index", "pinch"], default=None, help="pen-down gesture")
     ap.add_argument("--view", choices=["camera", "board"], default="camera")
     ap.add_argument("--debug", action="store_true", help="start with the debug view on (toggle with D)")
@@ -72,11 +81,29 @@ def run_calibration(args: argparse.Namespace, cfg: Config) -> None:
     pre = Preprocessor(cfg.preprocess, mirror=cfg.capture.mirror, clahe=args.preprocess == "clahe")
     frames = (f.image for f in src)
     if args.calibrate == "color":
-        calib(frames, cv2.COLOR_BGR2HSV, ("H", "S", "V"), (179, 255, 255), cfg.color.hsv_lower, cfg.color.hsv_upper,
-              cfg.color.calib_path, "colour marker (HSV)", pre)
+        calib(
+            frames,
+            cv2.COLOR_BGR2HSV,
+            ("H", "S", "V"),
+            (179, 255, 255),
+            cfg.color.hsv_lower,
+            cfg.color.hsv_upper,
+            cfg.color.calib_path,
+            "colour marker (HSV)",
+            pre,
+        )
     else:
-        calib(frames, cv2.COLOR_BGR2YCrCb, ("Y", "Cr", "Cb"), (255, 255, 255), cfg.skin.ycrcb_lower,
-              cfg.skin.ycrcb_upper, cfg.skin.calib_path, "skin (YCrCb)", pre)
+        calib(
+            frames,
+            cv2.COLOR_BGR2YCrCb,
+            ("Y", "Cr", "Cb"),
+            (255, 255, 255),
+            cfg.skin.ycrcb_lower,
+            cfg.skin.ycrcb_upper,
+            cfg.skin.calib_path,
+            "skin (YCrCb)",
+            pre,
+        )
     src.close()
 
 

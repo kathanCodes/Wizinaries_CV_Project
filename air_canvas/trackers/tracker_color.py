@@ -5,6 +5,7 @@ speckles) -> closing (fills holes) -> largest external contour with area > min_a
 pen tip = contour centroid (image moments) or topmost contour point.
 The pen is "down" whenever the marker is visible.
 """
+
 from __future__ import annotations
 
 import cv2
@@ -58,8 +59,12 @@ class ColorTracker(Tracker):
             m = cv2.moments(cnt)
             tip = (m["m10"] / m["m00"], m["m01"] / m["m00"])
         return HandObservation(
-            detected=True, fingertip=tip, gesture_hint=DRAW, finger_count=None,
-            confidence=min(1.0, area / (4 * self.cfg.min_area)), debug=debug,
+            detected=True,
+            fingertip=tip,
+            gesture_hint=DRAW,
+            finger_count=None,
+            confidence=min(1.0, area / (4 * self.cfg.min_area)),
+            debug=debug,
         )
 
     def draw_debug(self, canvas: np.ndarray, obs: HandObservation) -> None:

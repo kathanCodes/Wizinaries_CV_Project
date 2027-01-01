@@ -13,6 +13,7 @@ Synthetic benchmark with exact ground truth (no webcam needed):
 CSV columns: frame, t, segment, gesture, gt_x, gt_y, condition   (gt_* empty for real videos)
 Segments: empty (no hand, 1-2 s), still (hold the index finger still), move_slow, move_fast, gesture_<label>.
 """
+
 from __future__ import annotations
 
 import argparse
@@ -56,7 +57,16 @@ def write_synthetic(out_dir: Path, conditions: list[str], fps: float = 30.0) -> 
             for i in range(vid.n_frames):
                 img, m = vid.frame(i)
                 vw.write(img)
-                rows.append([i, f"{m['t']:.4f}", m["segment"], m["gesture"], *(("", "") if m["landmarks"] is None else (f"{m['tip'][0]:.2f}", f"{m['tip'][1]:.2f}")), cond])
+                rows.append(
+                    [
+                        i,
+                        f"{m['t']:.4f}",
+                        m["segment"],
+                        m["gesture"],
+                        *(("", "") if m["landmarks"] is None else (f"{m['tip'][0]:.2f}", f"{m['tip'][1]:.2f}")),
+                        cond,
+                    ]
+                )
             vw.release()
             if not marker:
                 with (out_dir / f"synth_{cond}.csv").open("w", newline="") as f:
@@ -99,8 +109,15 @@ def record_webcam(args: argparse.Namespace) -> None:  # pragma: no cover - needs
     while time.perf_counter() - t0 < args.countdown:
         ok, img = cap.read()
         vis = cv2.flip(img, 1)
-        cv2.putText(vis, f"Recording '{args.condition}' in {int(args.countdown - (time.perf_counter() - t0)) + 1}", (20, 240),
-                    cv2.FONT_HERSHEY_SIMPLEX, 1.0, (0, 0, 255), 3)
+        cv2.putText(
+            vis,
+            f"Recording '{args.condition}' in {int(args.countdown - (time.perf_counter() - t0)) + 1}",
+            (20, 240),
+            cv2.FONT_HERSHEY_SIMPLEX,
+            1.0,
+            (0, 0, 255),
+            3,
+        )
         cv2.imshow("record", vis)
         cv2.waitKey(1)
     rows, i = [], 0

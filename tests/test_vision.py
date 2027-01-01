@@ -1,4 +1,5 @@
 """Classical trackers (convexity-defect finger counting, colour marker), homography and preprocessing."""
+
 import cv2
 import numpy as np
 import pytest
@@ -91,7 +92,9 @@ def test_aruco_auto_detection(tmp_path):
     m = SurfaceMapper(SurfaceConfig())
     assert m.auto_detect(cv2.cvtColor(frame, cv2.COLOR_GRAY2BGR)) == "aruco"
     # outer corners of the markers are close to the warped sheet corners (40 px margin on the sheet)
-    expected = cv2.perspectiveTransform(np.array([[[40, 40], [w - 40, 40], [w - 40, h - 40], [40, h - 40]]], np.float32), H)[0]
+    expected = cv2.perspectiveTransform(
+        np.array([[[40, 40], [w - 40, 40], [w - 40, h - 40], [40, h - 40]]], np.float32), H
+    )[0]
     assert np.abs(np.array(m.corners) - expected).max() < 3
 
 

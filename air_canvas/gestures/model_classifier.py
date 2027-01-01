@@ -1,4 +1,5 @@
 """Learned gesture classifier wrapper (scikit-learn pipeline saved with joblib)."""
+
 from __future__ import annotations
 
 from pathlib import Path

@@ -1,4 +1,5 @@
 """Rule-based fingers-up logic, landmark normalisation, debouncing and the learned classifier."""
+
 import math
 
 import numpy as np
@@ -25,11 +26,26 @@ def hand_made_right_point() -> np.ndarray:
     """A hand-typed (not generated) right hand, index finger pointing up, image coords."""
     pts = [
         (320, 400),  # 0 wrist
-        (285, 380), (265, 350), (285, 330), (305, 325),  # thumb folded over palm
-        (295, 320), (292, 270), (290, 240), (289, 215),  # index extended
-        (320, 315), (322, 300), (320, 330), (318, 340),  # middle curled
-        (343, 320), (345, 305), (342, 333), (340, 342),  # ring curled
-        (362, 330), (364, 318), (361, 340), (358, 348),  # pinky curled
+        (285, 380),
+        (265, 350),
+        (285, 330),
+        (305, 325),  # thumb folded over palm
+        (295, 320),
+        (292, 270),
+        (290, 240),
+        (289, 215),  # index extended
+        (320, 315),
+        (322, 300),
+        (320, 330),
+        (318, 340),  # middle curled
+        (343, 320),
+        (345, 305),
+        (342, 333),
+        (340, 342),  # ring curled
+        (362, 330),
+        (364, 318),
+        (361, 340),
+        (358, 348),  # pinky curled
     ]
     return np.array([(x, y, 0.0) for x, y in pts], float)
 
@@ -92,8 +108,15 @@ def test_left_hand_mirrored_onto_right():
 
 def test_debounce_requires_n_stable_frames():
     d = Debouncer(3, initial="none")
-    assert [d.update(x) for x in ["draw", "draw", "hover", "draw", "draw", "draw", "draw"]] == \
-        ["none", "none", "none", "none", "none", "draw", "draw"]
+    assert [d.update(x) for x in ["draw", "draw", "hover", "draw", "draw", "draw", "draw"]] == [
+        "none",
+        "none",
+        "none",
+        "none",
+        "none",
+        "draw",
+        "draw",
+    ]
     # a single-frame glitch never switches the state
     assert [d.update(x) for x in ["fist", "draw", "draw"]] == ["draw", "draw", "draw"]
 
@@ -120,3 +143,17 @@ def test_model_classifier_on_synthetic_data(tmp_path):
     X, y = np.array(X), np.array(y)
     clf = make_pipeline(StandardScaler(), MLPClassifier((32,), max_iter=800, random_state=0)).fit(X[:450], y[:450])
     assert (clf.predict(X[450:]) == y[450:]).mean() > 0.9
+
+
+def test_train_save_none_leaves_the_deployed_model_untouched(tmp_path, monkeypatch):
+    """Evaluation runs training with --save none; it must not write models/gesture_clf.joblib."""
+    from air_canvas.gestures import train
+    from air_canvas.gestures.collect_data import synthesize
+
+    data = tmp_path / "g.csv"
+    synthesize(300, data)
+    written = []
+    monkeypatch.setattr("joblib.dump", lambda *a, **k: written.append(a))
+    rows = train.main(["--data", str(data), "--save", "none", "--out", str(tmp_path)])
+    assert {r["method"] for r in rows} == {"rules", "mlp", "svm", "knn"}
+    assert written == [] and (tmp_path / "gesture_metrics.csv").exists()

@@ -1,0 +1,10 @@
+line-length = 120
+target-version = "py310"
+
+[lint]
+select = ["E", "F", "W", "I", "B", "UP", "SIM"]
+# B027: optional no-op hooks on base classes are intentional. E741: `l` is used for landmark arrays.
+ignore = ["B027", "E741"]
+
+[lint.per-file-ignores]
+"tests/*" = ["B905"]

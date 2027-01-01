@@ -5,6 +5,7 @@ oriented hand box, then a landmark network regresses 21 3-D keypoints inside the
 VIDEO mode the landmarks of frame t are used to crop frame t+1, so the detector only reruns
 when tracking is lost.
 """
+
 from __future__ import annotations
 
 import cv2
@@ -78,4 +79,11 @@ def draw_landmarks(canvas: np.ndarray, lm: np.ndarray | None, color=(0, 255, 0))
     for a, b in HAND_CONNECTIONS:
         cv2.line(canvas, tuple(pts[a]), tuple(pts[b]), color, 2, cv2.LINE_AA)
     for i, p in enumerate(pts):
-        cv2.circle(canvas, tuple(p), 5 if i == INDEX_TIP else 3, (0, 0, 255) if i % 4 == 0 and i else (255, 255, 255), -1, cv2.LINE_AA)
+        cv2.circle(
+            canvas,
+            tuple(p),
+            5 if i == INDEX_TIP else 3,
+            (0, 0, 255) if i % 4 == 0 and i else (255, 255, 255),
+            -1,
+            cv2.LINE_AA,
+        )

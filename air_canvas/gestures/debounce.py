@@ -1,4 +1,5 @@
 """Temporal debouncing of discrete gesture labels."""
+
 from __future__ import annotations
 
 
