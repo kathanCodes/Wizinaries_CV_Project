@@ -17,6 +17,7 @@ Experiments
  6 gestures      rules vs MLP vs SVM vs kNN (landmark dataset) + per-frame gesture accuracy on video
  7 robustness    normal / lowlight / cluttered x CLAHE off/on
 """
+
 from __future__ import annotations
 
 import argparse
@@ -44,9 +45,9 @@ STAGES = ("capture", "preprocess", "detect", "gesture", "filter", "render")
 POINTING = ("still", "move_slow", "move_fast", "gesture_draw")  # index finger is the pointer here
 # Reference categorical palette (fixed order; colour follows the entity in every chart).
 SERIES = ["#2a78d6", "#eb6834", "#1baf7a", "#eda100", "#e87ba4", "#008300"]
-TRACKER_COLOR = dict(zip(ROBUST_TRACKERS, SERIES))
-FILTER_COLOR = dict(zip(FILTERS, SERIES))
-STAGE_COLOR = dict(zip(STAGES, SERIES))
+TRACKER_COLOR = dict(zip(ROBUST_TRACKERS, SERIES, strict=False))
+FILTER_COLOR = dict(zip(FILTERS, SERIES, strict=False))
+STAGE_COLOR = dict(zip(STAGES, SERIES, strict=False))
 INK, INK2, GRID, SURFACE = "#0b0b0b", "#52514e", "#e4e3df", "#fcfcfb"
 
 
@@ -77,8 +78,17 @@ def discover(eval_dir: Path, only: list[str] | None = None) -> list[Recording]:
         cap = cv2.VideoCapture(str(video))
         fps = cap.get(cv2.CAP_PROP_FPS) or 30.0
         cap.release()
-        recs.append(Recording(csv.stem, str(lab["condition"].iloc[0]), video, marker if marker.exists() else None,
-                              lab, bool(lab["gt_x"].notna().any()), fps))
+        recs.append(
+            Recording(
+                csv.stem,
+                str(lab["condition"].iloc[0]),
+                video,
+                marker if marker.exists() else None,
+                lab,
+                bool(lab["gt_x"].notna().any()),
+                fps,
+            )
+        )
     return recs
 
 
@@ -86,8 +96,9 @@ def discover(eval_dir: Path, only: list[str] | None = None) -> list[Recording]:
 _CACHE: dict = {}
 
 
-def run(rec: Recording, tracker: str, cfg: Config, detect_every: int = 1, clahe: bool = False,
-        filt: str = "none") -> pd.DataFrame:
+def run(
+    rec: Recording, tracker: str, cfg: Config, detect_every: int = 1, clahe: bool = False, filt: str = "none"
+) -> pd.DataFrame:
     """Run the full pipeline over a recording; one row per frame (merged with labels)."""
     key = (rec.name, tracker, detect_every, clahe, filt)
     if key in _CACHE:
@@ -116,17 +127,31 @@ def run(rec: Recording, tracker: str, cfg: Config, detect_every: int = 1, clahe:
         render = (time.perf_counter() - a) * 1000
         raw = res.raw_tip or (np.nan, np.nan)
         tip = res.tip or (np.nan, np.nan)
-        rows.append({"frame": fr.index, "detected": res.obs.detected and res.raw_tip is not None,
-                     "x": raw[0], "y": raw[1], "fx": tip[0], "fy": tip[1], "gesture_raw": res.gesture_raw,
-                     "gesture_pred": res.gesture, "used_flow": res.used_flow, "ms_capture": fr.capture_ms,
-                     **{f"ms_{k}": v for k, v in res.timings.items()}, "ms_render": render})
+        rows.append(
+            {
+                "frame": fr.index,
+                "detected": res.obs.detected and res.raw_tip is not None,
+                "x": raw[0],
+                "y": raw[1],
+                "fx": tip[0],
+                "fy": tip[1],
+                "gesture_raw": res.gesture_raw,
+                "gesture_pred": res.gesture,
+                "used_flow": res.used_flow,
+                "ms_capture": fr.capture_ms,
+                **{f"ms_{k}": v for k, v in res.timings.items()},
+                "ms_render": render,
+            }
+        )
     src.close()
     pipe.close()
     df = pd.DataFrame(rows).merge(rec.labels, on="frame", how="left")
     df["t"] = df["frame"] / rec.fps
     _CACHE[key] = df
-    print(f"  ran {rec.name:22s} {tracker:9s} every={detect_every} clahe={int(clahe)} filt={filt:7s} "
-          f"det={df.detected.mean():.2f}  ({time.perf_counter() - t0:.1f}s)")
+    print(
+        f"  ran {rec.name:22s} {tracker:9s} every={detect_every} clahe={int(clahe)} filt={filt:7s} "
+        f"det={df.detected.mean():.2f}  ({time.perf_counter() - t0:.1f}s)"
+    )
     return df
 
 
@@ -151,7 +176,7 @@ def filtered(df: pd.DataFrame, name: str, cfg: Config) -> tuple[np.ndarray, np.n
     """Apply a temporal filter offline to a raw fingertip sequence (identical to the online stage)."""
     f = make_filter(name, cfg.filters)
     out = np.full((len(df), 2), np.nan)
-    for i, (det, x, y, t) in enumerate(zip(df.detected, df.x, df.y, df.t)):
+    for i, (det, x, y, t) in enumerate(zip(df.detected, df.x, df.y, df.t, strict=False)):
         p = f.update((x, y) if det else None, float(t))
         if p is not None:
             out[i] = p
@@ -176,7 +201,7 @@ def estimate_lag(sig: np.ndarray, ref: np.ndarray, max_lag: int = 12, min_lag: i
         costs.append(np.mean(np.sum((a[ok] - b[ok]) ** 2, 1)) if ok.sum() > 10 else np.inf)
     c = np.array(costs)
     i = int(np.argmin(c))
-    if 0 < i < len(ks) - 1 and np.isfinite(c[i - 1:i + 2]).all():
+    if 0 < i < len(ks) - 1 and np.isfinite(c[i - 1 : i + 2]).all():
         den = c[i - 1] - 2 * c[i] + c[i + 1]
         if den > 0:
             return ks[i] + 0.5 * (c[i - 1] - c[i + 1]) / den
@@ -186,14 +211,30 @@ def estimate_lag(sig: np.ndarray, ref: np.ndarray, max_lag: int = 12, min_lag: i
 # ----------------------------------------------------------------------------- plotting helpers
 def _plt():
     import matplotlib
+
     matplotlib.use("Agg")
     import matplotlib.pyplot as plt
-    plt.rcParams.update({
-        "figure.facecolor": SURFACE, "axes.facecolor": SURFACE, "axes.edgecolor": GRID, "axes.labelcolor": INK2,
-        "xtick.color": INK2, "ytick.color": INK2, "text.color": INK, "axes.grid": True, "grid.color": GRID,
-        "grid.linewidth": 0.8, "axes.axisbelow": True, "axes.spines.top": False, "axes.spines.right": False,
-        "font.size": 9, "axes.titlesize": 10, "legend.frameon": False,
-    })
+
+    plt.rcParams.update(
+        {
+            "figure.facecolor": SURFACE,
+            "axes.facecolor": SURFACE,
+            "axes.edgecolor": GRID,
+            "axes.labelcolor": INK2,
+            "xtick.color": INK2,
+            "ytick.color": INK2,
+            "text.color": INK,
+            "axes.grid": True,
+            "grid.color": GRID,
+            "grid.linewidth": 0.8,
+            "axes.axisbelow": True,
+            "axes.spines.top": False,
+            "axes.spines.right": False,
+            "font.size": 9,
+            "axes.titlesize": 10,
+            "legend.frameon": False,
+        }
+    )
     return plt
 
 
@@ -201,12 +242,18 @@ def _save(fig, path: Path, rect=None) -> None:
     fig.tight_layout(rect=rect)
     fig.savefig(path, dpi=140)
     import matplotlib.pyplot as plt
+
     plt.close(fig)
 
 
 def md_table(df: pd.DataFrame, floatfmt: str = "{:.2f}") -> str:
     cols = list(df.columns)
-    fmt = lambda v: floatfmt.format(v) if isinstance(v, (float, np.floating)) and not np.isnan(v) else ("-" if isinstance(v, float) else str(v))  # noqa: E731
+
+    def fmt(v) -> str:
+        if isinstance(v, (float, np.floating)) and not np.isnan(v):
+            return floatfmt.format(v)
+        return "-" if isinstance(v, float) else str(v)
+
     lines = ["| " + " | ".join(cols) + " |", "|" + "|".join("---" for _ in cols) + "|"]
     lines += ["| " + " | ".join(fmt(v) for v in r) + " |" for r in df.itertuples(index=False)]
     return "\n".join(lines)
@@ -219,8 +266,15 @@ def exp_performance(rec: Recording, cfg: Config, out: Path) -> pd.DataFrame:
         df = run(rec, tr, cfg, filt="oneeuro")
         d = {s: df[f"ms_{s}"].iloc[5:].mean() for s in STAGES}  # skip warm-up frames
         total = sum(d.values())
-        rows.append({"tracker": tr, **{f"{s}_ms": v for s, v in d.items()}, "total_ms": total,
-                     "fps_end_to_end": 1000 / total, "fps_vision_only": 1000 / (total - d["capture"] - d["render"])})
+        rows.append(
+            {
+                "tracker": tr,
+                **{f"{s}_ms": v for s, v in d.items()},
+                "total_ms": total,
+                "fps_end_to_end": 1000 / total,
+                "fps_vision_only": 1000 / (total - d["capture"] - d["render"]),
+            }
+        )
     res = pd.DataFrame(rows)
     res.to_csv(out / "perf.csv", index=False)
     plt = _plt()
@@ -230,7 +284,7 @@ def exp_performance(rec: Recording, cfg: Config, out: Path) -> pd.DataFrame:
         v = res[f"{s}_ms"].to_numpy()
         ax.barh(res.tracker, v, left=left, color=STAGE_COLOR[s], label=s, height=0.55, edgecolor=SURFACE, linewidth=2)
         left += v
-    for i, (tot, fps) in enumerate(zip(res.total_ms, res.fps_end_to_end)):
+    for i, (tot, fps) in enumerate(zip(res.total_ms, res.fps_end_to_end, strict=False)):
         ax.text(tot + 0.5, i, f"{tot:.1f} ms  ({fps:.0f} FPS)", va="center", color=INK2, fontsize=8)
     ax.set_xlabel("mean latency per frame (ms)")
     ax.set_xlim(0, left.max() * 1.35)
@@ -269,15 +323,34 @@ def exp_jitter_lag(rec: Recording, cfg: Config, out: Path, max_valid_err: float 
             jitter = float(np.sqrt(np.mean(np.sum((ps - ps.mean(0)) ** 2, 1)))) if len(ps) > 5 else np.nan
             lag_f = estimate_lag(p[move], raw[move])
             err_move = np.hypot(*(p[move] - gt[move]).T)
-            rows.append({"tracker": tr, "filter": fn, "jitter_px": jitter, "lag_frames": lag_f,
-                         "lag_ms": lag_f * 1000 / rec.fps, "move_err_mean_px": np.nanmean(err_move),
-                         "valid": valid, "reference": ref_name(rec)})
+            rows.append(
+                {
+                    "tracker": tr,
+                    "filter": fn,
+                    "jitter_px": jitter,
+                    "lag_frames": lag_f,
+                    "lag_ms": lag_f * 1000 / rec.fps,
+                    "move_err_mean_px": np.nanmean(err_move),
+                    "valid": valid,
+                    "reference": ref_name(rec),
+                }
+            )
     if rec.has_gt:
         lab = rec.labels
         t_still = lab.t[lab.segment == "still"].min()
         g = lab.loc[(lab.segment == "still") & (lab.t - t_still > 0.5), ["gt_x", "gt_y"]].to_numpy()
-        rows.append({"tracker": "(true motion)", "filter": "-", "jitter_px": float(np.sqrt(np.mean(np.sum((g - g.mean(0)) ** 2, 1)))),
-                     "lag_frames": 0.0, "lag_ms": 0.0, "move_err_mean_px": 0.0, "valid": True, "reference": "ground truth"})
+        rows.append(
+            {
+                "tracker": "(true motion)",
+                "filter": "-",
+                "jitter_px": float(np.sqrt(np.mean(np.sum((g - g.mean(0)) ** 2, 1)))),
+                "lag_frames": 0.0,
+                "lag_ms": 0.0,
+                "move_err_mean_px": 0.0,
+                "valid": True,
+                "reference": "ground truth",
+            }
+        )
     res = pd.DataFrame(rows)
     res.to_csv(out / "jitter_lag.csv", index=False)
 
@@ -291,11 +364,13 @@ def exp_jitter_lag(rec: Recording, cfg: Config, out: Path, max_valid_err: float 
         xs = np.arange(len(trs)) + (j - 1.5) * width
         axes[0].bar(xs, sub.jitter_px, width * 0.9, color=FILTER_COLOR[fn], label=fn)
         axes[1].bar(xs, sub.lag_ms, width * 0.9, color=FILTER_COLOR[fn], label=fn)
-        for x, v1, v2 in zip(xs, sub.jitter_px, sub.lag_ms):
+        for x, v1, v2 in zip(xs, sub.jitter_px, sub.lag_ms, strict=False):
             axes[0].text(x, v1, f"{v1:.2f}", ha="center", va="bottom", fontsize=7, color=INK2)
             axes[1].text(x, max(v2, 0), f"{v2:.0f}", ha="center", va="bottom", fontsize=7, color=INK2)
-    for ax, t, yl in ((axes[0], "Jitter while held still (lower = steadier)", "RMS deviation (px)"),
-                      (axes[1], "Lag on a moving fingertip (lower = more responsive)", "lag vs unfiltered (ms)")):
+    for ax, t, yl in (
+        (axes[0], "Jitter while held still (lower = steadier)", "RMS deviation (px)"),
+        (axes[1], "Lag on a moving fingertip (lower = more responsive)", "lag vs unfiltered (ms)"),
+    ):
         ax.set_xticks(range(len(trs)), trs)
         ax.set_title(t)
         ax.set_ylabel(yl)
@@ -315,9 +390,18 @@ def exp_accuracy(rec: Recording, cfg: Config, out: Path) -> tuple[pd.DataFrame, 
         pt = df[df.segment.isin(POINTING)]
         e = errors(pt[pt.detected], ref).dropna()
         errs[tr] = e.to_numpy()
-        rows.append({"tracker": tr, "detected_pct": 100 * pt.detected.mean(), "mean_err_px": e.mean(),
-                     "median_err_px": e.median(), "p90_err_px": e.quantile(0.9), "pct_within_10px": 100 * (e < 10).mean(),
-                     "reference": ref_name(rec), "video": rec.name})
+        rows.append(
+            {
+                "tracker": tr,
+                "detected_pct": 100 * pt.detected.mean(),
+                "mean_err_px": e.mean(),
+                "median_err_px": e.median(),
+                "p90_err_px": e.quantile(0.9),
+                "pct_within_10px": 100 * (e < 10).mean(),
+                "reference": ref_name(rec),
+                "video": rec.name,
+            }
+        )
     res = pd.DataFrame(rows)
     res.to_csv(out / "accuracy.csv", index=False)
     plt = _plt()
@@ -344,11 +428,23 @@ def exp_flow(rec: Recording, cfg: Config, out: Path, steps=(1, 2, 3, 5)) -> pd.D
             vis = df[["ms_preprocess", "ms_detect", "ms_gesture", "ms_filter"]].iloc[5:].sum(axis=1).mean()
             pt = df[df.segment.isin(POINTING)]
             e = errors(pt[pt.detected], ref).dropna()
-            rows.append({"tracker": tr, "detect_every": n, "vision_ms": vis, "fps_vision": 1000 / vis,
-                         "detect_ms_on_detector_frames": df.loc[~df.used_flow, "ms_detect"].iloc[5:].mean(),
-                         "detect_ms_on_flow_frames": df.loc[df.used_flow, "ms_detect"].mean() if df.used_flow.any() else np.nan,
-                         "flow_frames_pct": 100 * df.used_flow.mean(), "detected_pct": 100 * pt.detected.mean(),
-                         "mean_err_px": e.mean(), "median_err_px": e.median(), "reference": ref_name(rec)})
+            rows.append(
+                {
+                    "tracker": tr,
+                    "detect_every": n,
+                    "vision_ms": vis,
+                    "fps_vision": 1000 / vis,
+                    "detect_ms_on_detector_frames": df.loc[~df.used_flow, "ms_detect"].iloc[5:].mean(),
+                    "detect_ms_on_flow_frames": df.loc[df.used_flow, "ms_detect"].mean()
+                    if df.used_flow.any()
+                    else np.nan,
+                    "flow_frames_pct": 100 * df.used_flow.mean(),
+                    "detected_pct": 100 * pt.detected.mean(),
+                    "mean_err_px": e.mean(),
+                    "median_err_px": e.median(),
+                    "reference": ref_name(rec),
+                }
+            )
     res = pd.DataFrame(rows)
     res.to_csv(out / "flow_tradeoff.csv", index=False)
     plt = _plt()
@@ -358,8 +454,14 @@ def exp_flow(rec: Recording, cfg: Config, out: Path, steps=(1, 2, 3, 5)) -> pd.D
         if s.mean_err_px.notna().any():
             ax.plot(s.fps_vision, s.mean_err_px, "-o", color=TRACKER_COLOR[tr], lw=2, ms=7, label=tr)
             for j, (_, r) in enumerate(s.iterrows()):
-                ax.annotate(f"N={r.detect_every}", (r.fps_vision, r.mean_err_px), textcoords="offset points",
-                            xytext=(3, 6 if j % 2 == 0 else -11), fontsize=7, color=INK2)
+                ax.annotate(
+                    f"N={r.detect_every}",
+                    (r.fps_vision, r.mean_err_px),
+                    textcoords="offset points",
+                    xytext=(3, 6 if j % 2 == 0 else -11),
+                    fontsize=7,
+                    color=INK2,
+                )
     ax.set_xscale("log")
     ax.set_yscale("log")
     ax.set_xlabel("vision-pipeline FPS (log)")
@@ -390,22 +492,37 @@ def exp_robustness(recs: list[Recording], cfg: Config, out: Path) -> pd.DataFram
                 df = run(rec, tr, cfg, clahe=clahe)
                 pt = df[df.segment.isin(POINTING)]
                 e = errors(pt[pt.detected], ref).dropna()
-                rows.append({"video": rec.name, "condition": rec.condition, "tracker": tr, "clahe": clahe,
-                             "detected_pct": 100 * pt.detected.mean(), "median_err_px": e.median() if len(e) else np.nan,
-                             "gesture_acc_pct": np.nan if tr == "color" else 100 * gesture_video_acc(df),  # pen has no gestures
-                             "reference": ref_name(rec)})
+                rows.append(
+                    {
+                        "video": rec.name,
+                        "condition": rec.condition,
+                        "tracker": tr,
+                        "clahe": clahe,
+                        "detected_pct": 100 * pt.detected.mean(),
+                        "median_err_px": e.median() if len(e) else np.nan,
+                        "gesture_acc_pct": np.nan
+                        if tr == "color"
+                        else 100 * gesture_video_acc(df),  # pen has no gestures
+                        "reference": ref_name(rec),
+                    }
+                )
     res = pd.DataFrame(rows)
     res.to_csv(out / "robustness.csv", index=False)
     plt = _plt()
     conds = list(dict.fromkeys(res.condition))
     fig, axes = plt.subplots(1, len(ROBUST_TRACKERS), figsize=(12, 3.0), sharey=True)
-    for ax, tr in zip(axes, ROBUST_TRACKERS):
+    for ax, tr in zip(axes, ROBUST_TRACKERS, strict=False):
         s = res[res.tracker == tr]
         for j, clahe in enumerate((False, True)):
             v = s[s.clahe == clahe].groupby("condition").detected_pct.mean().reindex(conds)
-            ax.bar(np.arange(len(conds)) + (j - 0.5) * 0.38, v, 0.36, color=SERIES[j],
-                   label="CLAHE on" if clahe else "CLAHE off")
-            for x, val in zip(np.arange(len(conds)) + (j - 0.5) * 0.38, v):
+            ax.bar(
+                np.arange(len(conds)) + (j - 0.5) * 0.38,
+                v,
+                0.36,
+                color=SERIES[j],
+                label="CLAHE on" if clahe else "CLAHE off",
+            )
+            for x, val in zip(np.arange(len(conds)) + (j - 0.5) * 0.38, v, strict=False):
                 ax.text(x, (val if np.isfinite(val) else 0) + 2, f"{val:.0f}", ha="center", fontsize=7, color=INK2)
         ax.set_xticks(range(len(conds)), conds)
         ax.set_title(tr)
@@ -419,8 +536,10 @@ def exp_robustness(recs: list[Recording], cfg: Config, out: Path) -> pd.DataFram
 
 def exp_gestures(out: Path) -> pd.DataFrame:
     from air_canvas.gestures import train
+
     real = DATA_DIR / "gestures.csv"
-    args = ["--shift-test", "--out", str(out)] + (["--data", str(real)] if real.exists() else [])
+    # --save none: evaluating must not overwrite the deployed models/gesture_clf.joblib.
+    args = ["--shift-test", "--save", "none", "--out", str(out)] + (["--data", str(real)] if real.exists() else [])
     return pd.DataFrame(train.main(args))
 
 
@@ -439,8 +558,9 @@ def main(argv=None) -> None:
     recs = discover(Path(args.eval_dir), args.only)
     if not recs:
         raise SystemExit(f"No recordings in {args.eval_dir}. Run `python record.py --synthetic` or record real videos.")
-    primary = next((r for r in recs if r.name == args.primary), None) or \
-        next((r for r in recs if r.condition == "normal"), recs[0])
+    primary = next((r for r in recs if r.name == args.primary), None) or next(
+        (r for r in recs if r.condition == "normal"), recs[0]
+    )
     print(f"[eval] recordings: {[r.name for r in recs]}; primary = {primary.name} (reference: {ref_name(primary)})")
 
     perf = exp_performance(primary, cfg, out)
@@ -450,21 +570,49 @@ def main(argv=None) -> None:
     rob = exp_robustness(recs, cfg, out)
     gest = None if args.skip_gestures else exp_gestures(out)
 
-    hw = f"{platform.system()} {platform.release()}, {platform.processor() or platform.machine()}, Python {platform.python_version()}, OpenCV {cv2.__version__}"
-    parts = [f"# Evaluation summary\n\nGenerated {time.strftime('%Y-%m-%d %H:%M')} on {hw}.\n",
-             f"Primary recording: `{primary.name}` (reference = {ref_name(primary)}). Recordings: "
-             + ", ".join(f"`{r.name}`" for r in recs) + "\n",
-             "## 1. Performance\n", md_table(perf[["tracker", *[f"{s}_ms" for s in STAGES], "total_ms", "fps_end_to_end", "fps_vision_only"]]),
-             "\n![latency](perf_latency.png)\n",
-             "## 2-3. Jitter and lag per filter\n", md_table(jl[["tracker", "filter", "jitter_px", "lag_ms", "move_err_mean_px", "valid"]]),
-             "\n![jitter and lag](jitter_lag.png)\n",
-             "## 4. Tracking accuracy\n", md_table(acc.drop(columns=["video"])), "\n![error cdf](error_cdf.png)\n",
-             "## 5. Optical-flow trade-off\n", md_table(flow[["tracker", "detect_every", "fps_vision", "flow_frames_pct", "detected_pct", "mean_err_px", "median_err_px"]]),
-             "\n![flow](flow_tradeoff.png)\n",
-             "## 7. Robustness\n", md_table(rob.drop(columns=["reference"])), "\n![robustness](robustness.png)\n"]
+    cpu = platform.processor() or platform.machine()
+    hw = (
+        f"{platform.system()} {platform.release()}, {cpu}, Python {platform.python_version()}, OpenCV {cv2.__version__}"
+    )
+    parts = [
+        f"# Evaluation summary\n\nGenerated {time.strftime('%Y-%m-%d %H:%M')} on {hw}.\n",
+        f"Primary recording: `{primary.name}` (reference = {ref_name(primary)}). Recordings: "
+        + ", ".join(f"`{r.name}`" for r in recs)
+        + "\n",
+        "## 1. Performance\n",
+        md_table(perf[["tracker", *[f"{s}_ms" for s in STAGES], "total_ms", "fps_end_to_end", "fps_vision_only"]]),
+        "\n![latency](perf_latency.png)\n",
+        "## 2-3. Jitter and lag per filter\n",
+        md_table(jl[["tracker", "filter", "jitter_px", "lag_ms", "move_err_mean_px", "valid"]]),
+        "\n![jitter and lag](jitter_lag.png)\n",
+        "## 4. Tracking accuracy\n",
+        md_table(acc.drop(columns=["video"])),
+        "\n![error cdf](error_cdf.png)\n",
+        "## 5. Optical-flow trade-off\n",
+        md_table(
+            flow[
+                [
+                    "tracker",
+                    "detect_every",
+                    "fps_vision",
+                    "flow_frames_pct",
+                    "detected_pct",
+                    "mean_err_px",
+                    "median_err_px",
+                ]
+            ]
+        ),
+        "\n![flow](flow_tradeoff.png)\n",
+        "## 7. Robustness\n",
+        md_table(rob.drop(columns=["reference"])),
+        "\n![robustness](robustness.png)\n",
+    ]
     if gest is not None:
-        parts += ["## 6. Gesture recognition (landmark dataset)\n", md_table(gest, "{:.3f}"),
-                  "\nConfusion matrices: " + ", ".join(f"![{m}](confusion_{m}.png)" for m in gest.method) + "\n"]
+        parts += [
+            "## 6. Gesture recognition (landmark dataset)\n",
+            md_table(gest, "{:.3f}"),
+            "\nConfusion matrices: " + ", ".join(f"![{m}](confusion_{m}.png)" for m in gest.method) + "\n",
+        ]
     (out / "summary.md").write_text("\n".join(parts), encoding="utf-8")
     print(f"[eval] wrote results to {out} (see summary.md)")
 
