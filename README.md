@@ -167,7 +167,7 @@ The desktop app needs local camera and window access, so it is not hosted. The *
 ## Documentation
 
 - [SETUP.md](SETUP.md): install, every option and key, real-surface mode, training, evaluation, web demo, troubleshooting
-- [docs/REPORT.md](docs/REPORT.md): engineering review: features, issues and fixes, industry expectations, testing
+- [docs/REPORT.md](docs/REPORT.md) ([PDF](docs/REPORT.pdf)): engineering review: features, issues and fixes, industry expectations, testing
 - [report/air_canvas_report.pdf](report/air_canvas_report.pdf): the submitted NeurIPS-format research report
 
 ## Licence
